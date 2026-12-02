@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Downloaded source data and generated artifacts: rebuilt by pipeline.py
+data/raw/
+data/cache/
+*.duckdb
+*.duckdb.wal

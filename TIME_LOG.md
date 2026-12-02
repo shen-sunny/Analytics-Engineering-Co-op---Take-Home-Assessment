@@ -1,0 +1,26 @@
+# Time log
+
+Timebox: 3-4 hours. Checkpoint at ~2.5 h: if the KPI views (steps 3-4) are not done,
+the dashboard becomes a minimal page captured as screenshots and deployment is skipped.
+
+**Clock start:** TODO (user to fill: date/time the timebox began)
+**Planning time before Step 0 (scoping conversation):** TODO (user to fill)
+
+| Step | Task | Planned | Actual | Status |
+|---|---|---|---|---|
+| Plan | Scoping, trade-offs, modular plan | n/a | TODO | done |
+| 0 | Setup (venv, UCI download, Parquet cache), start logs | 20 min | TODO | done, awaiting review |
+| 0a | Step 0 amendment: atomic extract, `--source`, SHA-256, timeout/`.part` checks, tests | 5 min | ~3 min agent execution (14:29:44-14:32:37 on 2026-12-02); excludes your review/reading time, add that yourself | done, awaiting review |
+| 0b | Profiling (answers open data questions, informs 3 revisit items) | 20 min | ~10 min agent execution (14:35:31-14:45:35 on 2026-12-02), incl. one rerun for extra queries and one for tie-break determinism; excludes your review time | done, awaiting review |
+| 0c | Round 2 profiling follow-ups (F1-F4c) and log updates | unplanned | ~8 min agent execution (14:48:53 to ~14:57 on 2026-12-02, approximate end); excludes your review time | done, awaiting review |
+| 0d | R7 override evidence check (G1-G2) and log updates | unplanned | ~5 min agent execution (15:01:48 to ~15:06 on 2026-12-02, approximate end); excludes your review time | done, awaiting review |
+| 0e | Decision-log corrections before Step 1-2 (R4/R7 rewrite, £ signs, R8, pending list) | unplanned | ~3 min agent execution (15:10:54 to ~15:13:30 on 2026-12-02, approximate end); excludes your review time | done, awaiting review |
+| 1-2 | Raw load, staging table, data quality checks | 50 min | | not started |
+| 3-4 | Grain views + KPI macros, doc fields written as each lands | 60 min | | not started |
+| - | **Checkpoint ~2.5 h** | | | |
+| 5 | Streamlit page | 35 min | | not started |
+| 6 | README + final log | 20 min | | not started |
+| 7 | Optional deploy (only if 15+ min remain) | - | | not started |
+
+**Total planned:** 3 h 25 min (205 min) before optional deploy.
+**Total actual:** TODO

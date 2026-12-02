@@ -1,0 +1,304 @@
+=== Q1  rows and date range ===
+  rows      min_invoice_ts      max_invoice_ts  invoices  customers  stock_codes
+541909 2010-12-01 08:26:00 2011-12-09 12:50:00     25900       4372         3958
+
+=== Q2  null CustomerID: share of rows and of sales ===
+ null_cust_rows  pct_of_rows  gross_sales_all_sale_lines  gross_sales_no_cust  pct_of_gross_sales
+         135080        24.93                 10655622.48           1744214.58               16.37
+
+=== Q2b same, merchandise only (non-product codes excluded) ===
+ gross_merch_sales  gross_merch_no_cust  pct_of_gross_merch_sales
+       10271433.06           1510366.41                      14.7
+
+=== Q3  CustomerID format as loaded (raw column, before cleaning) ===
+ null_values  literal_nan_like_strings  ends_with_dot_zero  not_exactly_5_digits min_id max_id
+      135080                         0                   0                     0  12346  18287
+
+=== Q3b sample of loaded CustomerID values ===
+CustomerID
+     12346
+     12347
+     12348
+     12349
+     12350
+
+=== Q4  InvoiceNo first character ===
+first_char  lines  invoices
+   (digit) 532618     22061
+         C   9288      3836
+         A      3         3
+
+=== Q4b InvoiceNo values not matching 6 digits / C+6 digits / A+6 digits ===
+ lines_off_pattern
+                 0
+
+=== Q5  requested line counts ===
+ c_invoice_lines  non_c_negqty_pos_price  zero_price_lines  negative_price_lines  c_lines_nonneg_qty  non_c_negqty_any_price  zero_qty_lines
+            9288                       0              2515                     2                   0                    1336               0
+
+=== Q5b line_type distribution (plan's precedence order) ===
+          line_type  lines  total_amount  lines_no_customer
+               sale 530103   10655622.48             132219
+       cancellation   9288    -896812.49                383
+   stock_adjustment   1336          0.00               1336
+         zero_price   1179          0.00               1139
+bad_debt_adjustment      3     -11062.06                  3
+
+=== Q5c negative-price lines (all) ===
+ source_row invoice_no stock_code     description  qty     price           line_type
+     299983    A563186          B Adjust bad debt    1 -11062.06 bad_debt_adjustment
+     299984    A563187          B Adjust bad debt    1 -11062.06 bad_debt_adjustment
+
+=== Q6  exact duplicate lines ===
+ duplicate_lines  duplicate_amount_all_lines  duplicate_lines_no_customer
+            5268                    21740.98                           43
+
+=== Q6b duplicates by line_type ===
+   line_type  duplicate_lines  duplicate_amount
+        sale             5226          24573.74
+cancellation               37          -2832.76
+  zero_price                5              0.00
+
+=== Q6c sensitivity: merchandise in-scope net revenue with vs without duplicates ===
+ net_with_duplicates  net_without_duplicates  duplicate_share_pct
+          9792708.88              9771318.16                0.218
+
+=== Q7  10 largest lines by absolute line_amount ===
+ source_row invoice_no stock_code                    description    qty    price  line_amount customer_id    line_type
+     540421     581483      23843    PAPER CRAFT , LITTLE BIRDIE  80995     2.08    168469.60       16446         sale
+     540422    C581484      23843    PAPER CRAFT , LITTLE BIRDIE -80995     2.08   -168469.60       16446 cancellation
+      61619     541431      23166 MEDIUM CERAMIC TOP STORAGE JAR  74215     1.04     77183.60       12346         sale
+      61624    C541433      23166 MEDIUM CERAMIC TOP STORAGE JAR -74215     1.04    -77183.60       12346 cancellation
+     222680     556444      22502 PICNIC BASKET WICKER 60 PIECES     60   649.50     38970.00       15098         sale
+     222681    C556445          M                         Manual     -1 38970.00    -38970.00       15098 cancellation
+     524602    C580605  AMAZONFEE                     AMAZON FEE     -1 17836.46    -17836.46         NaN cancellation
+      43702    C540117  AMAZONFEE                     AMAZON FEE     -1 16888.02    -16888.02         NaN cancellation
+      43703    C540118  AMAZONFEE                     AMAZON FEE     -1 16453.71    -16453.71         NaN cancellation
+      15016    C537630  AMAZONFEE                     AMAZON FEE     -1 13541.33    -13541.33         NaN cancellation
+
+=== Q7b lines with |qty| >= 10000 ===
+ source_row invoice_no stock_code                    description    qty  price  line_amount customer_id    line_type
+     540421     581483      23843    PAPER CRAFT , LITTLE BIRDIE  80995   2.08     168469.6       16446         sale
+     540422    C581484      23843    PAPER CRAFT , LITTLE BIRDIE -80995   2.08    -168469.6       16446 cancellation
+      61619     541431      23166 MEDIUM CERAMIC TOP STORAGE JAR  74215   1.04      77183.6       12346         sale
+      61624    C541433      23166 MEDIUM CERAMIC TOP STORAGE JAR -74215   1.04     -77183.6       12346 cancellation
+     502122     578841      84826 ASSTD DESIGN 3D PAPER STICKERS  12540   0.00          0.0       13256   zero_price
+
+=== Q7c lines with |line_amount| >= 10000: count ===
+ lines_abs_amount_ge_10000  of_which_no_customer
+                        17                    11
+
+=== Q7d reversal check: net per (customer, stock_code) for every big line with a customer ===
+customer_id stock_code  lines  net_qty  net_amount  pos_lines  neg_lines
+      15098      22502      4     61.0     39619.5          3          1
+      15098          M      1     -1.0    -38970.0          0          1
+      16446      23843      2      0.0         0.0          1          1
+      12346      23166      2      0.0         0.0          1          1
+
+=== Q7e effect of the two fully reversed giant invoices (581483, 541431) on merchandise AOV ===
+ invoices_with_merch_sales  mean_order_value  median_order_value  mean_excl_two_invoices  two_invoices_pct_of_gross_merch
+                     19773            519.47              302.59                   507.1                             2.39
+
+=== Q8  nonstandard stock codes: summary ===
+ nonstandard_codes  already_excluded  not_yet_excluded
+                32                16                16
+
+=== Q8b nonstandard codes already excluded ===
+  stock_code                 sample_description  line_count  total_amount
+        POST                            POSTAGE        1256      66230.64
+         DOT                     DOTCOM POSTAGE         710     206245.48
+           M                             Manual         572     -68671.64
+          C2                           CARRIAGE         144       6986.00
+           D                           Discount          77      -5696.22
+           S                            SAMPLES          63      -3049.39
+BANK CHARGES                       Bank Charges          37      -7175.64
+   AMAZONFEE                         AMAZON FEE          34    -221520.50
+        CRUK                    CRUK Commission          16      -7933.43
+GIFT_0001_20 Dotcomgiftshop Gift Voucher £20.00          10        167.05
+GIFT_0001_10 Dotcomgiftshop Gift Voucher £10.00           9         74.97
+GIFT_0001_30 Dotcomgiftshop Gift Voucher £30.00           8        175.53
+GIFT_0001_50 Dotcomgiftshop Gift Voucher £50.00           4        167.56
+        PADS         PADS TO MATCH ALL CUSHIONS           4          0.00
+           B                    Adjust bad debt           3     -11062.06
+GIFT_0001_40 Dotcomgiftshop Gift Voucher £40.00           3        100.70
+
+=== Q8c nonstandard codes NOT yet excluded (top 40 by line count) ===
+stock_code           sample_description  line_count  total_amount
+ DCGSSGIRL              GIRLS PARTY BAG          13        144.43
+  DCGSSBOY               BOYS PARTY BAG          11        150.55
+  DCGS0003          BOXED GLASS ASHTRAY           5          9.94
+  DCGS0069        OOH LA LA DOGS COLLAR           2         15.79
+  DCGS0070        CAMOUFLAGE DOG COLLAR           2         12.72
+  DCGS0076 SUNJAR LED NIGHT NIGHT LIGHT           2         48.39
+  DCGS0004   HAYNES CAMPER SHOULDER BAG           1         16.63
+  DCGS0055                          NaN           1          0.00
+  DCGS0057                          NaN           1          0.00
+ DCGS0066P                          NaN           1          0.00
+  DCGS0067                         ebay           1          0.00
+  DCGS0068                         ebay           1          0.00
+  DCGS0071                          NaN           1          0.00
+  DCGS0072                          NaN           1          0.00
+  DCGS0073                         ebay           1          0.00
+  DCGS0074                          NaN           1          0.00
+
+=== Q8d the Description quirk found in step 0: purely numeric / null descriptions ===
+ numeric_descriptions  null_descriptions  blank_descriptions
+                    1               1454                   0
+
+=== Q8e sample rows with numeric descriptions ===
+ source_row InvoiceNo StockCode Description  Quantity  UnitPrice
+     420391    572891     23343       20713      -400        0.0
+
+=== Q9  StockCodes with more than one description ===
+ codes_multi_description_raw  codes_multi_description_ignoring_case  total_stock_codes  distinct_stock_codes_before_upper
+                         642                                    642               3958                               4070
+
+=== Q9b examples (most descriptions first) ===
+stock_code  n_descriptions  lines
+     20713               8    680
+     23084               7   1057
+     85175               6    153
+     21830               6    110
+     21181               5    880
+     23343               5    501
+    72807A               5    123
+     23131               5    121
+
+=== Q9c lowercase StockCodes that UPPER() merges into another code ===
+ lines_with_lowercase_code  lowercase_code_variants
+                      1977                      117
+
+=== Q9d sample: lowercase variant vs its uppercase counterpart ===
+lowercase_code  lowercase_lines                     lowercase_desc upper_code  upper_lines                         upper_desc
+        47566b              102             TEA TIME PARTY BUNTING     47566B          379             TEA TIME PARTY BUNTING
+        15056n               84          EDWARDIAN PARASOL NATURAL     15056N          467          EDWARDIAN PARASOL NATURAL
+        72349b               82    SET/6 PURPLE BUTTERFLY T-LIGHTS     72349B          118    SET/6 PURPLE BUTTERFLY T-LIGHTS
+        84997d               75  PINK 3 PIECE POLKADOT CUTLERY SET     84997D          481  PINK 3 PIECE POLKADOT CUTLERY SET
+        84997b               70  RED 3 PIECE RETROSPOT CUTLERY SET     84997B          377  RED 3 PIECE RETROSPOT CUTLERY SET
+        84509a               68    SET OF 4 ENGLISH ROSE PLACEMATS     84509A          233    SET OF 4 ENGLISH ROSE PLACEMATS
+        85123a               67 WHITE HANGING HEART T-LIGHT HOLDER     85123A         2313 WHITE HANGING HEART T-LIGHT HOLDER
+        84997c               66  BLUE 3 PIECE POLKADOT CUTLERY SET     84997C          339  BLUE 3 PIECE POLKADOT CUTLERY SET
+
+=== Q10 invoices and customers spanning more than one value ===
+ invoices_multi_timestamp  invoices_multi_customer  invoices_mixed_null_and_known_customer  invoices_multi_country  invoices_multi_month  customers_multi_country
+                       43                        0                                       0                       0                     0                        8
+
+=== Q10b largest timestamp spread within one invoice ===
+ max_spread_minutes  invoices_with_spread
+                  1                    43
+
+=== F1  top 12 products by net merchandise revenue (sale + cancellation lines, non-product excluded) ===
+ rank stock_code                 common_description  net_revenue
+    1      22423           REGENCY CAKESTAND 3 TIER    164762.19
+    2     85123A WHITE HANGING HEART T-LIGHT HOLDER     99846.98
+    3      47566                      PARTY BUNTING     98302.98
+    4     85099B            JUMBO BAG RED RETROSPOT     92356.03
+    5      23084                 RABBIT NIGHT LIGHT     66756.59
+    6      22086     PAPER CHAIN KIT 50'S CHRISTMAS     63791.94
+    7      84879      ASSORTED COLOUR BIRD ORNAMENT     58959.73
+    8      79321                      CHILLI LIGHTS     53768.06
+    9      22502         PICNIC BASKET WICKER SMALL     51041.37
+   10      22197                     POPCORN HOLDER     50987.47
+   11      23298                     SPOTTY BUNTING     42700.02
+   12      22386            JUMBO BAG PINK POLKADOT     41619.66
+
+=== F1b rank of 22502 now vs if its 38,970.00 reversal (booked under M) were applied ===
+ net_rev_22502_now  rank_now  net_rev_22502_if_reversed  rank_if_reversed  reversal_pct_of_merch_net
+          51041.37         9                   12071.37               169                      0.398
+
+=== F2  C-invoice lines under a non-product code with |amount| > 1000, by code ===
+  stock_code  lines  lines_no_customer  total_amount
+           M     31                 10    -106760.41
+   AMAZONFEE     30                 30    -235060.83
+        CRUK      2                  0      -2139.19
+BANK CHARGES      1                  1      -1050.15
+           D      1                  0      -1867.86
+        POST      1                  0      -8142.75
+
+=== F2b of those lines WITH a customer: is there an earlier same-customer sale of matching amount? ===
+ source_row invoice_no stock_code customer_id  line_amount  matching_sale_lines  matching_sale_invoices
+     222681    C556445          M       15098    -38970.00                    1                       1
+     422375    C573079          M       12536     -8322.12                    0                       0
+     173277    C551685       POST       16029     -8142.75                    0                       0
+     173391    C551699          M       16029     -6930.00                    0                       1
+     268027    C560372          M       17448     -4287.63                    0                       0
+     406404    C571750          M       12744     -3949.32                    0                       1
+     293842    C562647          M       15502     -3155.95                    0                       0
+     271151    C560647          M       18102     -3060.60                    0                       0
+     144831    C548830          M       12744     -2382.92                    1                       0
+     406405    C571750          M       12744     -2118.74                    0                       1
+     144834    C548834          M       12744     -2053.07                    1                       2
+     150591    C549452          D       17940     -1867.86                    0                       0
+     342996    C566925          M       12748     -1829.84                    0                       0
+      73446    C542348          M       12539     -1715.85                    0                       2
+     117052    C546325          M       14911     -1687.17                    0                       0
+     117053    C546327          M       14911     -1687.17                    0                       0
+     268431    C560420          M       15369     -1592.49                    0                       0
+     144833    C548830          M       12744     -1252.95                    1                       0
+     200744    C554154          M       12757     -1241.98                    0                       0
+     201554    C554302          M       12757     -1241.98                    2                       2
+     145832    C548914          M       12669     -1136.30                    1                       2
+      45622    C540271          M       12503     -1126.00                    0                       0
+     297369    C562938          M       14156     -1121.18                    0                       0
+     528087    C580726       CRUK       14096     -1100.44                    0                       0
+     467437    C576338       CRUK       14096     -1038.75                    0                       0
+
+=== F2c same question, summary over all such lines ===
+ lines_over_1000_nonproduct_cancel  with_customer  without_customer  total_amount
+                                66             25                41    -355021.19
+
+=== F3  every price-0 line by line_type ===
+       line_type  lines
+stock_adjustment   1336
+      zero_price   1179
+
+=== F3b reconciliation: price-0 lines vs classes ===
+ all_price_0_lines  stock_adjustment_class  zero_price_class  price_0_in_other_classes
+              2515                    1336              1179                         0
+
+=== F4  StockCode groups merged by UPPER(TRIM()): do the variants share a description? ===
+                                     status  groups  raw_variants  codes_merged
+        A: all variants share a description     110         220.0         110.0
+C: some variant has no non-null description       2           4.0           2.0
+
+=== F4b groups that are NOT status A (B and C), with each variant's descriptions ===
+merged_code  n_var                           variants                  descriptions_seen
+     72803B      2 72803B (1 lines), 72803b (1 lines) OCEAN SCENT CANDLE JEWELLED DRAWER
+     84971L      2 84971L (1 lines), 84971l (1 lines)           LARGE HEART FLOWERS HOOK
+
+=== F4c does TRIM alone merge anything? (distinct StockCodes at each normalization step) ===
+ lines_with_padding_whitespace  distinct_codes_raw  distinct_codes_trimmed  distinct_codes_trimmed_upper
+                             0                4070                    4070                          3958
+
+=== G1  both lines side by side (customer, amount, description, timing) ===
+ source_row invoice_no stock_code                    description  qty   price  line_amount customer_id        country          invoice_ts    line_type
+     222680     556444      22502 PICNIC BASKET WICKER 60 PIECES   60   649.5      38970.0       15098 United Kingdom 2011-06-10 15:28:00         sale
+     222681    C556445          M                         Manual   -1 38970.0     -38970.0       15098 United Kingdom 2011-06-10 15:31:00 cancellation
+
+=== G1b evidence checks for the pair ===
+ same_customer  same_country  exact_amount_match  sale_amount  cancel_amount  minutes_sale_to_cancel sale_code cancel_code  descriptions_differ  lines_on_sale_invoice  lines_on_cancel_invoice
+          True          True                True      38970.0       -38970.0                       3     22502           M                 True                      1                        1
+
+=== G1c how unique is the amount 38,970.00 and the 22502 line for this customer? ===
+ lines_with_abs_amount_38970  of_which_positive  lines_for_customer_15098  customer_15098_lines_on_22502  lines_on_22502_with_price_over_600
+                           2                  1                         5                              4                                   2
+
+=== G2  other amount-matched candidates (excluding C556445), with match type ===
+ source_row invoice_no stock_code customer_id  line_amount  matching_sale_lines  matching_sale_invoices
+     173391    C551699          M       16029     -6930.00                    0                       1
+     406404    C571750          M       12744     -3949.32                    0                       1
+     144831    C548830          M       12744     -2382.92                    1                       0
+     406405    C571750          M       12744     -2118.74                    0                       1
+     144834    C548834          M       12744     -2053.07                    1                       2
+      73446    C542348          M       12539     -1715.85                    0                       2
+     144833    C548830          M       12744     -1252.95                    1                       0
+     201554    C554302          M       12757     -1241.98                    2                       2
+     145832    C548914          M       12669     -1136.30                    1                       2
+
+=== G2b total of those other candidates (the X for the README) ===
+ candidates  candidates_total_abs  match_both  match_line_only  match_invoice_only  all_other_nonproduct_credits_over_1000_with_customer  all_other_total_abs
+          9              22781.13           3                2                   4                                                    24             64043.06
+
+=== G2c candidate total as % of merchandise net revenue ===
+ override_pct_of_merch_net
+                     0.398

@@ -1,0 +1,129 @@
+# Decision log
+
+Source for the README's trade-offs section and for the technical walkthrough.
+Status: **decided** = locked; **revisit** = deliberately provisional, to be settled with data.
+
+## Scope and architecture
+
+| # | Decision | Why | Status |
+|---|---|---|---|
+| D1 | Go deep on pipeline + metrics layer; minimal dashboard | Cleaning decisions drive every KPI's correctness; evaluators weight decisions over polish | decided |
+| D2 | Build all 5 KPIs, vary depth | Once the fact table exists each KPI is a short GROUP BY; cutting one saves little | decided |
+| D3 | DuckDB file + Streamlit, live queries | Few hundred thousand rows; filters answered in milliseconds; no pre-aggregation needed | decided |
+| D4 | Skip dbt | Setup/explanation overhead outweighs benefit at this size | decided |
+| D5 | Each KPI defined once as a DuckDB table macro (optional date + country params); the 5 KPI views call it unfiltered, the dashboard calls it filtered | One code path, so views and dashboard cannot drift | decided |
+| D6 | Never delete rows: one precedence-ordered `line_type` plus overlapping flags (`is_non_product`, `is_duplicate`, `has_customer`); each metric states its own filter | Assumptions stay inspectable; enables row-count reconciliation | decided |
+| D7 | Dashboard capped at 35 min; hard checkpoint at 2.5 h | Protects the pipeline/metrics work | decided |
+
+## Metric definitions
+
+| # | Decision | Why | Status |
+|---|---|---|---|
+| M1 | Cancellation = invoice starting with `C`. Non-C negative quantity at positive price = `unmarked_return`; at zero price = `stock_adjustment` | C-prefix and negative quantity are different sets | decided |
+| M2 | Monthly revenue shows gross sales, cancellations, net; net is the headline. Headline excludes non-product codes, reported as a separate "other charges" line | Netting stays inspectable; nothing silently disappears | decided |
+| M3 | Cancellations are booked in the cancellation month (no link back to the original sale) | Data has no reference field; document the caveat | decided |
+| M4 | AOV = gross order value per non-cancelled invoice | Counting cancellation invoices in the denominator makes AOV meaningless | decided |
+| M5 | Retention = of customers with a non-cancelled purchase in month M, share also purchasing in M+1; null CustomerID excluded; cohort definition rejected (data starts Dec 2010, so early cohorts are left-censored) | Matches the spec literally; one number per month | decided |
+| M6 | Retention and the date filter: show month M only if M+1 is inside the selected range; mark Nov->Dec 2011 as partial (data ends 9 Dec 2011) | Avoids understated edge points | decided |
+| M7 | Retention tile value (latest eligible month vs average vs pooled ratio) | | **open, decide at steps 3-4** |
+| M8 | Country: revenue, AOV, products use the invoice's country; retention and CLV use the customer's first-invoice country (first sale invoice, else first in-scope line; tie-break by `invoice_ts, invoice_no, source_row`) | First-invoice needs no tie-breaker beyond the sort | decided |
+| M9 | CLV proxy includes cancellation-only customers with negative revenue; add `has_sale_in_window` flag and report the count. Build from the revenue aggregate, then left join country | Makes the reconciliation testable: sum of CLV = net in-scope merchandise revenue for lines with a customer | decided |
+| M10 | Products ranked by StockCode; display the most frequent non-null description, ties broken by most recent invoice; if a code has only null descriptions, display the StockCode itself | Descriptions are not unique per code (642 codes have several); 1,454 lines have null descriptions | decided |
+
+## Revisit after profiling (step 0b)
+
+1. **Duplicate default.** Currently flag-only, kept in revenue, with a sensitivity number. Removing them is the stronger claim and needs evidence.
+2. **Outlier handling.** E.g. the large +/- 80,995-unit order/cancellation pair: net-neutral, but it distorts gross sales and AOV.
+3. **`unmarked_return` scope.** Currently outside `in_revenue_scope`, which overstates net revenue by its total.
+
+Also confirm: `PADS` and `GIFT_` exclusions (judgment calls), `review_nonstandard_codes` output, multi-country and multi-customer invoice counts.
+
+## Step 0 findings
+
+- `urllib` failed with `CERTIFICATE_VERIFY_FAILED`: python.org builds on macOS ship without root certs. Fixed with `certifi`'s CA bundle rather than disabling verification.
+- Download goes to a `.part` file and is renamed on success, so a failed download cannot leave a corrupt zip that later runs mistake for complete. Tested: a junk leftover `.part` was overwritten and no `.part` remained afterwards.
+- Amendment (after review): extraction is now also atomic (`.part` then replace) and **always runs**, so the xlsx can never disagree with the zip (removes the stale-file risk without needing an audit). Download remains skip-if-present. `urlopen` has a 120 s timeout, which applies per socket operation, not to the whole download.
+- Parquet is **rebuilt on every run** (it re-reads the whole xlsx, ~10 s). It is a typed, fast-to-read copy for later steps, not a skip-if-present cache; the earlier wording ("read once") was wrong.
+- `--source FILE.xlsx` uses a local file and skips download and extraction; rejects a missing or non-xlsx path with exit code 1.
+- The script prints the SHA-256 of the xlsx it actually read. UCI publishes no checksum, so this does not verify against a known value; it proves that runs used identical input. Tested: plain run, `--source`, and a fresh re-download all gave `43465a06...6424676d`. **Carry into steps 1-2:** add `source_sha256` to `load_audit` (and update the `staging.sql` header).
+- `python -I` is not a sandbox. It only blocks import hijacking from the script directory and `PYTHON*` env vars. The protections that matter are the fixed output path and the single-member check. The README run command must be plain `python pipeline.py`; plain `python pipeline.py` was tested and works.
+- The xlsx `Description` column contains stray numeric values; Parquet rejected the mixed column. All text columns are now read as strings. **Follow up in 0b:** how many such rows, and what they are.
+- Row count after the read: **541,909**, matching the documented UCI size (still to be encoded as a warn-level check in step 1-2).
+- Verify in 0b: no literal `"nan"` strings in `CustomerID` (expected count: 0).
+
+## Step 0b profiling findings (source: profiling_output.txt, produced by profile_data.py)
+
+Facts (all from the run; `sale` below = lines classed `sale` by the plan's precedence order, non-product codes included unless stated):
+
+- 541,909 rows; 2010-12-01 08:26 to 2011-12-09 12:50; 25,900 invoices; 4,372 customers; 3,958 StockCodes (after UPPER+TRIM).
+- Null CustomerID: 135,080 rows = **24.93% of rows**, but **16.37% of gross sales** (14.70% for merchandise only). The earlier "about 25% of revenue" claim was wrong: 25% is the row share.
+- CustomerID loaded cleanly (5-digit strings, 12346-18287): 0 values ending `.0`, 0 literal `nan`. The `\.0$` regex in the draft staging.sql is dead code (harmless).
+- Invoices: 22,061 start with a digit, 3,836 with `C` (9,288 lines), 3 with `A`; no other letters; 0 off-pattern.
+- Line counts: C-invoice lines 9,288 (none with qty >= 0); non-C negative qty with positive price **0**; non-C negative qty at price 0: 1,336 (all without customer); zero-price lines 2,515; negative-price lines 2 (both `A` bad-debt invoices); zero-qty lines 0; `unclassified` 0.
+- line_type totals: sale 530,103 lines / 10,655,622.48; cancellation 9,288 / -896,812.49; stock_adjustment 1,336 / 0; zero_price 1,179 / 0; bad_debt_adjustment 3 / -11,062.06.
+- Exact duplicates: 5,268 lines, 21,740.98 across all lines (only 43 without a customer). On merchandise in-scope net revenue: 9,792,708.88 with vs 9,771,318.16 without = 21,390.72, **0.218%**.
+- Largest lines: 80,995-unit pair (customer 16446, code 23843, +/-168,469.60) fully reversed, net qty 0. A second pair: 74,215 units (customer 12346, code 23166, +/-77,183.60) fully reversed. Third: sale of 22502 for 38,970.00 reversed by C556445 booked under StockCode **M (Manual)**, so by StockCode 22502 nets +39,619.50. Other big lines are AMAZONFEE credit notes (no customer). 17 lines with |amount| >= 10,000 (11 without customer).
+- The two giant reversed invoices (581483, 541431) are 2.39% of gross merchandise sales; merchandise AOV mean 519.47 (507.10 without them), median 302.59, over 19,773 invoices.
+- Non-standard stock codes: 32; 16 already excluded (all 12 rules match data), 16 not excluded, all `DCGS*` (party bags, dog collars, ashtray; sum 398.45). Judgment calls are immaterial: GIFT_ vouchers sum 685.81, PADS sums 0.00.
+- Description quirk from step 0: 1 numeric description (source_row 420391, StockCode 23343, Description "20713", qty -400, price 0); 1,454 null descriptions.
+- 642 StockCodes have more than one description (case differences do not explain it: still 642 ignoring case).
+- UPPER(TRIM) is not a no-op: distinct codes 4,070 -> 3,958 (112 merged); 117 lowercase variants on 1,977 lines. In the 8 largest samples the lowercase and uppercase variants have identical descriptions.
+- Invoice grain: 0 invoices span multiple customers, countries, or months; 0 mix null and known customers; 43 span more than one timestamp (max spread 1 minute). 8 of 4,372 customers appear in multiple countries.
+
+Contradictions with plan assumptions: (1) "25% of revenue has no customer" (see above); (2) `unmarked_return` is empty, so revisit item 3 is moot; (3) cancellations do not always reverse within the same StockCode (22502 / M example); (4) "non-cancelled invoice" does not mean "not reversed": the two giant invoices still count as orders in AOV.
+
+Revisit-item status at the time of profiling (superseded by "Decisions after step 0b" below):
+1. Duplicates: evidence does not support removal (0.218%); proposed: keep flag-only default.
+2. Outliers: net-neutral for net revenue, but they move gross sales (2.39%) and AOV (-2.4% if removed); proposed options: leave in and caveat, or add a documented "fully reversed order" exclusion for AOV.
+3. `unmarked_return`: 0 lines; proposed: keep the class and its warn check as a guard, treat the revisit as resolved.
+
+New decisions to make: Top Products netting rule when the cancellation is booked under a different StockCode; keep `DCGS*` as merchandise; document UPPER(TRIM) code normalization.
+
+## Round 2 profiling findings (F1-F4, same script and output file)
+
+- **22502 is in the top 10.** Under the current logic (net merchandise revenue by StockCode) it ranks **9th** at 51,041.37. Without the 38,970.00 reversal booked under StockCode `M` it would be 12,071.37, rank **169**. The reversal is 0.398% of merchandise net revenue (larger than the 0.218% duplicate effect). The 38,970 line is described "PICNIC BASKET WICKER 60 PIECES" while the code's most common description is "PICNIC BASKET WICKER SMALL".
+- **Cross-code credit lines are more than a one-off, but only 22502 is proven.** 66 cancellation lines sit under non-product codes with |amount| > 1,000 (total -355,021.19): `AMAZONFEE` 30 (all without customer), `M` 31 (10 without customer), `CRUK` 2, `BANK CHARGES` 1, `D` 1, `POST` 1. Of the 25 with a customer, 6 have a same-customer earlier sale *line* of matching amount and 8 have a matching sale *invoice* total (10 with either). Amount matches are circumstantial (a round or repeated amount can coincide); the 38,970 case is the only large, specific one.
+- **zero_price reconciles.** All price-0 lines = 2,515 = stock_adjustment 1,336 + zero_price 1,179; 0 price-0 lines in any other class.
+- **Code normalization verified.** TRIM alone merges nothing (0 padded codes; 4,070 distinct before and after TRIM). UPPER merges 4,070 -> 3,958 = **112 groups, each with exactly 2 variants**. 110 groups: all variants share a description. 2 groups (`72803B`, `84971L`, 1 line each): one variant has no description, so sharing cannot be checked. **0 groups** whose variants have no description in common. (117 lowercase variants exist; 5 have no uppercase twin, so UPPER only renames them.)
+
+## Decisions after step 0b
+
+| # | Decision | Why | Status |
+|---|---|---|---|
+| R1 | Duplicates: keep flag-only default; report the sensitivity in the README (profiled: 0.218% of merchandise net revenue, £21,390.72; **to be recomputed from the final views**, since the R7 override lowers merchandise net revenue by £38,970.00, see P2) | Nothing in the data justifies removal | decided |
+| R2 | `unmarked_return`: resolved/moot. The class has 0 lines because all 1,336 non-C negative-quantity lines are priced 0 (they are `stock_adjustment`). Keep the class and its warn check as a guard | Costs nothing; would catch a future change in the data | decided |
+| R3 | Outliers: leave in and caveat. AOV tile shows the mean with the median as the robust companion: overall mean £519.47 (£507.10 without the two giant reversed invoices, -2.4%), median £302.59; the per-month effect is measured in Step 3-4 once the AOV view exists (see P1) | Effect is small and known; a reversal-matching rule is real logic with edge cases the timebox cannot absorb | decided |
+| R4 | **No inferred cancellation matching** (no heuristics guessing which cancellation reverses which sale); only evidence-specific corrections, recorded in a reference table (see R7). README lists the known cases where it matters, each with its measured effect: the 22502/`M` cross-code reversal (£38,970.00, corrected by R7); the two same-code giant pairs (net-neutral, but inflating gross sales and AOV); and the other non-product credits over £1,000 with a customer: **9 amount-matched candidates totaling £22,781.13 in absolute value, left as booked and unverified, out of £64,043.06 of such credits in total (24 lines excluding the corrected one)**. `AMAZONFEE` credit lines are excluded as marketplace fees (description "AMAZON FEE", no customer), not treated as reversals of sales; that is a classification from the description and cannot be verified against a sale because they carry no CustomerID. Generalized reversal matching goes in next steps | Heuristic matching is unreliable: amount matches are circumstantial (5 of the 9 candidates belong to repeat buyer 12744, where coincidental amounts are likely). A correction backed by same-customer, exact-amount, timing evidence is a documented data fix, not a guess; all other candidates stay as booked and are listed as unverified | decided |
+| R5 | `DCGS*` codes (16 codes, £398.45) stay as merchandise; record that the review view surfaced them and the choice was deliberate. `PADS` (£0.00) and `GIFT_` (£685.81) exclusions are immaterial either way | Look like real products; immaterial | decided |
+| R6 | Keep `UPPER(TRIM())` on StockCode. README wording: "112 case variants merged (TRIM alone merges nothing); 110 verified to share a description, 2 not verifiable (one variant has no description), 0 contradicted" | Verified in F4 | decided |
+| R7 | **Override, not footnote.** One evidence-backed correction: the C556445 line (source_row 222681, booked under `M`, -£38,970.00) is treated as StockCode 22502. Implemented as a one-row reference table `ref_reversal_overrides` holding the composite key (`source_row`, `invoice_no`, raw `stock_code`, `line_amount`), the effective code (22502) and the evidence text. Staging keeps the raw `stock_code` and adds `effective_stock_code` plus `is_override`. `effective_stock_code` drives `is_non_product` and **every product-level view**; the duplicate window keeps using the raw code. A fail-level check requires every override row to match exactly one staging line on the full composite key, so a changed input file cannot silently turn it into a no-op or re-target another row. **Known limitation:** the override line has quantity -1, not -60, so unit-based measures for 22502 would be inconsistent; only revenue measures are in scope | A footnote leaves a known-wrong bar (rank 9 vs evidence-based rank 169) in a required chart and leaves the £38,970.00 (0.398%) overstatement in merchandise net revenue; a single evidence-specific correction is the same kind of thing as `ref_non_product_rules`, not inferred matching | decided (evidence verified, see round 3) |
+| R8 | CLV proxy caveat uses the measured shares of customer-less revenue: **16.37% of gross sales (14.70% for merchandise only)**, not "about 25%" (24.93% is the share of *rows*). Cancellation-only customers stay in with negative revenue (M9) | Profiling corrected the earlier claim | decided |
+
+## Round 3: evidence for the R7 override (G1-G2, same script and output file)
+
+Condition set in advance: same CustomerID, exact amount, and sensible timing; otherwise fall back to the footnote. All hold:
+- Sale: source_row 222680, invoice 556444, StockCode 22502 "PICNIC BASKET WICKER 60 PIECES", 60 x £649.50 = £38,970.00, customer 15098, United Kingdom, 2011-06-10 15:28.
+- Cancellation: source_row 222681, invoice C556445, StockCode `M` "Manual", qty -1 x £38,970.00 = -£38,970.00, customer 15098, United Kingdom, 2011-06-10 15:31.
+- Same customer: yes. Same country: yes. Exact amount: yes. Sale to cancellation: **3 minutes**. Each invoice has exactly one line. Descriptions differ (that is the cross-code part).
+- Uniqueness: only 2 lines in the whole data have |amount| = £38,970.00 (this pair, one positive). Customer 15098 has 5 lines in total, 4 of them on 22502.
+- Cost of the override: it moves £38,970.00 (0.398% of merchandise net revenue, before the override) out of the non-product `M` bucket and into 22502's net.
+- **Other candidates (the X for the README):** 9 other amount-matched credit lines, all under `M`, total **£22,781.13** in absolute value (3 match both a sale line and a sale invoice total, 2 line only, 4 invoice only). They are left as booked. 5 of the 9 belong to customer 12744, which weakens the evidence (a repeat buyer makes coincidental amounts more likely). The other 24 non-product credits over 1,000 with a customer total £64,043.06 in absolute value, and 9 of them are those candidates.
+- Known limitation: the override line has qty -1, not -60, so unit-based measures for 22502 would be inconsistent. Only revenue measures are in scope.
+- Design notes for step 1-2: key the override on more than `source_row` (also `invoice_no`, raw `stock_code` and `line_amount`) so a changed input file cannot silently re-target another row; `is_non_product` and all product-level views must use `effective_stock_code`; the duplicate window keeps using the raw code.
+
+## Pending (carried forward, must not drop)
+
+| # | Item | Where it is resolved |
+|---|---|---|
+| P1 | R3: per-month effect of the two giant reversed invoices on AOV (only the overall effect is known: mean £519.47 vs £507.10) | Step 3-4, once the AOV view exists |
+| P2 | **Every percentage in the README must come from a query.** Recompute from the final views: R1's duplicate sensitivity (shifts slightly because the R7 override lowers merchandise net revenue by £38,970.00); the share that the £22,781.13 of unverified candidates represents (a hand-computed ~0.23% was mentioned in discussion and is **not** to be used); the override's own share of merchandise net revenue (0.398% was measured before the override) | Step 1-2 (staging summaries) or Step 3-4 (KPI views) |
+| P3 | `summary_line_types` must reconcile to the line counts in the profiling output (e.g. zero_price 1,179 + stock_adjustment 1,336 = 2,515 price-0 lines) | Step 1-2 |
+| P4 | Source SHA-256 into `load_audit` (`source_sha256`) and into the `staging.sql` header | Step 1-2 |
+
+Other items confirmed as logged: the display-description rule is M10; the CLV caveat figures are R8.
+
+## AI usage
+
+- Claude Code used as a scoping sounding board (Phase 1) and for step-by-step implementation (Phase 2), under a workflow where I made the scope and design decisions and reviewed each step before the next.
+- Staging SQL was drafted outside DuckDB and has not yet been run; it is treated as unverified until step 1-2 executes it.
+- Facts recalled from memory (cancellation count, share of rows/revenue without a customer, non-product stock codes) are treated as hypotheses until profiling confirms them.
