@@ -210,7 +210,7 @@ Evidence: clean-state run in a fresh copy (no `.venv`, no `data/`): fresh virtua
 
 Known limits: the PDF shows the first 10 of 38 country rows (the table scrolls on the live page); the date filter on retention works on whole calendar months; the dashboard is not deployed (step 7 is optional); `.claude/` is untracked and was not added.
 
-## For the README (step 6)
+## For the README (step 6): all four items are in README.md
 
 - One line on the country table: the PDF shows only the top 10 of 38 country rows; the full table is in the live app and in the SQL macro `fn_revenue_by_country`.
 - `--source` accepts only a file with exactly 541,909 rows (R9).
@@ -219,15 +219,25 @@ Known limits: the PDF shows the first 10 of 38 country rows (the table scrolls o
 
 ## Walkthrough notes: how AI-generated work was supervised
 
-Checks that looked like they worked but could not fail, and what caught each:
-1. The end-to-end truncation test passed only because the 2,000-row slice lacked the override row; the real truncation guard was a warning. Caught in review of the evidence; fixed by R9 and a test that isolates the guard.
-2. The NULL-handling test stayed green with the SQL `COALESCE` removed, because the Python NULL guard covered for it. Caught by mutation testing; the test now asserts both layers.
-3. Assertions ending `or True` (twice in the metric tests, once more in the first draft of the country test). Caught by reading the tests and by the mutation harness; replaced with exact hand-computed expectations.
-4. The first dashboard export reported success but wrote a blank page. Caught by looking at the file and by its suspiciously small size; the exporter now waits for the page to render.
-5. An end-to-end test that no in-process mutation could reach (it runs `pipeline.py` as a subprocess). Caught by the mutation harness reporting it as green; verified separately by editing the real file and restoring it.
-6. The Share column showed 0.85% for the UK (true 84.71%) while 15 value-based tests passed: the tests verified values, not what is displayed. Caught only by viewing the rendered page.
+Eight incidents, grouped by failure mode. Each says how it was actually caught, because the catching method differed.
 
-The methods that worked: mutation testing of the tests themselves, independent re-implementations (pandas, separate SQL from the raw table), reconciling totals both ways, and looking at the output.
+**A. Checks that could not fail (they reported a pass whatever the input)**
+1. `tail` exit code (Step 1-2 negative tests): the first bad-path test printed `exit=0`, which was `tail`'s exit status, not Python's. Caught by noticing the number contradicted the error message just printed; rerun capturing Python's own code (1).
+2. `head -n -1` (profiling follow-up): macOS `head` rejects a negative count, so both sides of the diff were empty and "sections unchanged" printed. Caught by the error text in the output; redone with a plain diff.
+3. `or True` assertions (three: two in the first draft of the metric tests, one in the first draft of the country test): caught by re-reading the tests after unrelated failures and by the mutation harness; replaced with exact hand-computed expectations.
+4. The blank dashboard export that reported success: caught by the file size (16 KB) and by opening the image; the exporter now waits until all tiles and charts exist.
+
+**B. Checks that could fail but passed for the wrong reason**
+5. The truncation test passed only because the override check happened to fail; the real row-count guard was a warning. Caught by the candidate's review of the evidence; fixed by R9 and a test that isolates the guard.
+6. The NULL test stayed green with the SQL `COALESCE` removed, because the Python guard covered for it. Caught by mutation testing.
+7. A claim that lowercase and uppercase code variants had identical descriptions rested on `ANY_VALUE` picks that changed between runs. Caught by comparing two runs; the claim was withdrawn and R6 rests on the F4 test.
+
+**C. A check that did not exist**
+8. The country table's Share column showed 0.85% for the UK (true 84.71%) while 15 tests passed: they verified values, never what is displayed. Caught only by looking at the rendered page.
+
+Not an incident, but a limit of the method: the end-to-end test that runs `pipeline.py` as a subprocess showed "still green" under the in-process mutation harness. The test was not vacuous (it went red when the real file was mutated); the harness simply could not reach it.
+
+How each kind was found: suspicious output read critically (1, 2, 4), re-reading code (3), human review of evidence (5), mutation testing of the tests (6), comparing repeated runs (7), looking at the output as a user would (8). No single method found them all.
 
 ## AI usage
 

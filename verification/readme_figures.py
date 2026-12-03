@@ -147,6 +147,9 @@ WITH c AS (SELECT customer_id, invoice_ts, line_amount FROM stg_transactions
 SELECT customer_id, COUNT(*) AS candidate_lines, SUM(ABS(line_amount)) AS total_abs
 FROM m WHERE ml > 0 OR mi > 0 GROUP BY customer_id ORDER BY candidate_lines DESC, customer_id""", 2)
 
+show("P3 revenue by country: share of merchandise net revenue (the dashboard table's Share column)", """
+SELECT country, net_revenue, share_of_net_revenue FROM fn_revenue_by_country() ORDER BY net_revenue DESC LIMIT 3""", 4)
+
 OUT.write_text("Every figure quoted in README.md and metrics_documentation.md comes from this file.\n"
                + "\n".join(lines).rstrip() + "\n", encoding="utf-8")
 print(f"\n(written to {OUT.name})")

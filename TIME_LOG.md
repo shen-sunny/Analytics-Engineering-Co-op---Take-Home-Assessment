@@ -24,13 +24,13 @@ the dashboard becomes a minimal page captured as screenshots and deployment is s
 | - | **Checkpoint ~2.5 h** | | | |
 | 5 | Streamlit page (incl. country macro, 15 app tests, 10-mutation check, PDF export, clean-state run) | 35 min | ~40 min agent execution, estimated from the number and length of tool runs (about 12 min of tool time plus generation); likely **over the 35 min cap**. The shell clock (10:33 to 12:52 on 2026-12-03) includes waiting and is not usable. Extra time went to the blank-screenshot problem and to visual fixes; excludes your review time | done, awaiting review |
 | 3-5 | Commit of Step 3-4 (9fa7059) | unplanned | ~1 min | done |
-| 6 | README + final log | 20 min | | not started |
-| 7 | Optional deploy (only if 15+ min remain) | - | | not started |
+| 6 | README + final log (incl. lint of every figure against the output files, check of every command and file reference) | 20 min | ~18 min wall-clock (13:00:19 to 13:18:02 on 2026-12-03); excludes your review time | done |
+| 7 | Optional deploy (only if 15+ min remain) | - | | not done (deferred, see README) |
 
 **Total planned:** 3 h 25 min (205 min) before optional deploy.
-**Total actual:** TODO (the candidate's to complete). What the log supports so far, through Step 3-4:
-178 min of logged agent time (0a 3, 0b 10, 0c 8, 0d 5, 0e 3, 1-2 58, 1-2b 10, 1-2c 5, 2-3 16, 3-4 13,
-3-4b 6, 5 ~40, 3-5 1), plus under 30 min of planning (estimate): at most about 208 min, or 3 h 28 min,
-before the README (step 6) and any deploy. The agent-time figures are on mixed bases: 1-2, 2-3 and 3-4 are
-wall-clock between the first and last timestamps of the step, the others are estimates from tool run times.
-Not included: Step 0 (never timed) and the candidate's own reading and review time.
+**Total actual (estimate): about 3 h 45 min.** Built from the rows above: 196 min of logged agent time through
+Step 6 (0a 3, 0b 10, 0c 8, 0d 5, 0e 3, 1-2 58, 1-2b 10, 1-2c 5, 2-3 16, 3-4 13, 3-4b 6, 5 ~40, 3-5 1, 6 ~18)
+plus under 30 min of planning (estimate), which is about 226 min. The agent-time figures are on mixed bases:
+1-2, 2-3, 3-4 and 6 are wall-clock between the first and last timestamps of the step, the others are estimates
+from tool run times. Step 0 (setup) was not timed separately, and these are estimates of working time, not
+stopwatch readings.

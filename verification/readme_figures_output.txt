@@ -92,3 +92,9 @@ customer_id  candidate_lines  total_abs
       12669                1    1136.30
       12757                1    1241.98
       16029                1    6930.00
+
+=== P3 revenue by country: share of merchandise net revenue (the dashboard table's Share column) ===
+       country  net_revenue  share_of_net_revenue
+United Kingdom   8262748.28                0.8471
+   Netherlands    283479.54                0.0291
+          EIRE    259663.46                0.0266
