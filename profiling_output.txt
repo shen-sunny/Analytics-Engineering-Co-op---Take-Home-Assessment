@@ -92,8 +92,8 @@ cancellation               37          -2832.76
 customer_id stock_code  lines  net_qty  net_amount  pos_lines  neg_lines
       15098      22502      4     61.0     39619.5          3          1
       15098          M      1     -1.0    -38970.0          0          1
-      16446      23843      2      0.0         0.0          1          1
       12346      23166      2      0.0         0.0          1          1
+      16446      23843      2      0.0         0.0          1          1
 
 === Q7e effect of the two fully reversed giant invoices (581483, 541431) on merchandise AOV ===
  invoices_with_merch_sales  mean_order_value  median_order_value  mean_excl_two_invoices  two_invoices_pct_of_gross_merch
@@ -169,15 +169,15 @@ stock_code  n_descriptions  lines
                       1977                      117
 
 === Q9d sample: lowercase variant vs its uppercase counterpart ===
-lowercase_code  lowercase_lines                     lowercase_desc upper_code  upper_lines                         upper_desc
-        47566b              102             TEA TIME PARTY BUNTING     47566B          379             TEA TIME PARTY BUNTING
-        15056n               84          EDWARDIAN PARASOL NATURAL     15056N          467          EDWARDIAN PARASOL NATURAL
-        72349b               82    SET/6 PURPLE BUTTERFLY T-LIGHTS     72349B          118    SET/6 PURPLE BUTTERFLY T-LIGHTS
-        84997d               75  PINK 3 PIECE POLKADOT CUTLERY SET     84997D          481  PINK 3 PIECE POLKADOT CUTLERY SET
-        84997b               70  RED 3 PIECE RETROSPOT CUTLERY SET     84997B          377  RED 3 PIECE RETROSPOT CUTLERY SET
-        84509a               68    SET OF 4 ENGLISH ROSE PLACEMATS     84509A          233    SET OF 4 ENGLISH ROSE PLACEMATS
-        85123a               67 WHITE HANGING HEART T-LIGHT HOLDER     85123A         2313 WHITE HANGING HEART T-LIGHT HOLDER
-        84997c               66  BLUE 3 PIECE POLKADOT CUTLERY SET     84997C          339  BLUE 3 PIECE POLKADOT CUTLERY SET
+lowercase_code  lowercase_lines                     lowercase_desc upper_code  upper_lines                        upper_desc
+        47566b              102             TEA TIME PARTY BUNTING     47566B          379            TEA TIME PARTY BUNTING
+        15056n               84          EDWARDIAN PARASOL NATURAL     15056N          467         EDWARDIAN PARASOL NATURAL
+        72349b               82    SET/6 PURPLE BUTTERFLY T-LIGHTS     72349B          118   SET/6 PURPLE BUTTERFLY T-LIGHTS
+        84997d               75    CHILDRENS CUTLERY POLKADOT PINK     84997D          481   CHILDRENS CUTLERY POLKADOT PINK
+        84997b               70   CHILDRENS CUTLERY RETROSPOT RED      84997B          377  CHILDRENS CUTLERY RETROSPOT RED 
+        84509a               68    SET OF 4 ENGLISH ROSE PLACEMATS     84509A          233   SET OF 4 ENGLISH ROSE PLACEMATS
+        85123a               67 WHITE HANGING HEART T-LIGHT HOLDER     85123A         2313                                 ?
+        84970s               66  HANGING HEART ZINC T-LIGHT HOLDER     84970S          546 HANGING HEART ZINC T-LIGHT HOLDER
 
 === Q10 invoices and customers spanning more than one value ===
  invoices_multi_timestamp  invoices_multi_customer  invoices_mixed_null_and_known_customer  invoices_multi_country  invoices_multi_month  customers_multi_country
@@ -302,3 +302,11 @@ merged_code  n_var                           variants                  descripti
 === G2c candidate total as % of merchandise net revenue ===
  override_pct_of_merch_net
                      0.398
+
+=== H1  literal '?' descriptions ===
+ lines_with_question_mark  codes_affected
+                       47              47
+
+=== H1b codes whose single most frequent description is '?' (ties broken alphabetically) ===
+ codes_where_question_mark_is_top_description
+                                            0

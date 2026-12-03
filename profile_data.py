@@ -9,12 +9,22 @@ views below. Keep them in sync with staging.sql once it is written.
 """
 from pathlib import Path
 
+import argparse
+
 import duckdb
 import pandas as pd
 
+parser = argparse.ArgumentParser(description="Read-only profiling of the retail data.")
+parser.add_argument("--from-staging", action="store_true",
+                    help="run the same queries against stg_transactions in data/retail.duckdb "
+                         "instead of the inline classification (used by regression_check.py)")
+parser.add_argument("--out", help="output file (default: profiling_output.txt)")
+args = parser.parse_args()
+
 ROOT = Path(__file__).resolve().parent
 PARQUET = ROOT / "data" / "cache" / "online_retail.parquet"
-OUT = ROOT / "profiling_output.txt"
+DB_PATH = ROOT / "data" / "retail.duckdb"
+OUT = Path(args.out) if args.out else ROOT / "profiling_output.txt"
 
 pd.set_option("display.width", 250)
 pd.set_option("display.max_columns", None)
@@ -65,6 +75,19 @@ SELECT *, ROW_NUMBER() OVER (
               ORDER BY source_row) > 1 AS is_duplicate
 FROM t
 """)
+
+if args.from_staging:
+    # Same queries, different source: replace the three views with ones over the staging
+    # tables built by pipeline.py. In `t`/`d`, stock_code is the EFFECTIVE code, so
+    # product-level queries follow the R7 override; the raw code is kept as raw_stock_code.
+    con.execute(f"ATTACH '{DB_PATH}' AS s (READ_ONLY)")
+    con.execute("CREATE OR REPLACE VIEW raw AS SELECT * FROM s.raw_retail")
+    _cols = """source_row, invoice_no, effective_stock_code AS stock_code,
+               stock_code AS raw_stock_code, description, quantity AS qty, unit_price AS price,
+               invoice_ts, customer_id, country, line_amount, invoice_month,
+               is_non_product, line_type"""
+    con.execute(f"CREATE OR REPLACE VIEW t AS SELECT {_cols} FROM s.stg_transactions")
+    con.execute(f"CREATE OR REPLACE VIEW d AS SELECT {_cols}, is_duplicate FROM s.stg_transactions")
 
 lines: list[str] = []
 
@@ -176,7 +199,7 @@ SELECT b.customer_id, b.stock_code, COUNT(*) AS lines,
        SUM(t.qty) AS net_qty, ROUND(SUM(t.line_amount), 2) AS net_amount,
        COUNT(*) FILTER (WHERE t.qty > 0) AS pos_lines, COUNT(*) FILTER (WHERE t.qty < 0) AS neg_lines
 FROM big b JOIN t ON t.customer_id = b.customer_id AND t.stock_code = b.stock_code
-GROUP BY b.customer_id, b.stock_code ORDER BY ABS(net_amount) DESC""")
+GROUP BY b.customer_id, b.stock_code ORDER BY ABS(net_amount) DESC, b.customer_id, b.stock_code""")
 
 show("Q7e effect of the two fully reversed giant invoices (581483, 541431) on merchandise AOV", """
 WITH o AS (SELECT invoice_no, SUM(line_amount) AS order_value
@@ -196,12 +219,12 @@ SELECT COUNT(DISTINCT stock_code) AS nonstandard_codes,
        COUNT(DISTINCT stock_code) FILTER (WHERE NOT is_non_product) AS not_yet_excluded
 FROM t WHERE NOT regexp_full_match(stock_code, '[0-9]{5}[A-Z]{0,2}')""")
 show("Q8b nonstandard codes already excluded", """
-SELECT stock_code, ANY_VALUE(description) AS sample_description, COUNT(*) AS line_count,
+SELECT stock_code, MIN(description) AS sample_description, COUNT(*) AS line_count,
        ROUND(SUM(line_amount), 2) AS total_amount
 FROM t WHERE NOT regexp_full_match(stock_code, '[0-9]{5}[A-Z]{0,2}') AND is_non_product
 GROUP BY stock_code ORDER BY line_count DESC, stock_code""")
 show("Q8c nonstandard codes NOT yet excluded (top 40 by line count)", """
-SELECT stock_code, ANY_VALUE(description) AS sample_description, COUNT(*) AS line_count,
+SELECT stock_code, MIN(description) AS sample_description, COUNT(*) AS line_count,
        ROUND(SUM(line_amount), 2) AS total_amount
 FROM t WHERE NOT regexp_full_match(stock_code, '[0-9]{5}[A-Z]{0,2}') AND NOT is_non_product
 GROUP BY stock_code ORDER BY line_count DESC, stock_code LIMIT 40""")
@@ -233,12 +256,12 @@ SELECT COUNT(*) FILTER (WHERE TRIM(StockCode) <> UPPER(TRIM(StockCode)))        
 FROM raw""")
 show("Q9d sample: lowercase variant vs its uppercase counterpart", """
 WITH v AS (SELECT TRIM(StockCode) AS code, UPPER(TRIM(StockCode)) AS up,
-                  ANY_VALUE(Description) AS descr, COUNT(*) AS n
+                  MIN(Description) AS descr, COUNT(*) AS n
            FROM raw GROUP BY 1, 2)
 SELECT l.code AS lowercase_code, l.n AS lowercase_lines, l.descr AS lowercase_desc,
        u.code AS upper_code, u.n AS upper_lines, u.descr AS upper_desc
 FROM v l LEFT JOIN v u ON u.code = l.up AND u.code <> l.code
-WHERE l.code <> l.up ORDER BY l.n DESC LIMIT 8""")
+WHERE l.code <> l.up ORDER BY l.n DESC, l.code LIMIT 8""")
 
 # ---------------------------------------------------------------- Q10
 show("Q10 invoices and customers spanning more than one value", """
@@ -299,7 +322,7 @@ SELECT c.source_row, c.invoice_no, c.stock_code, c.customer_id, c.line_amount,
                               WHERE s.customer_id = c.customer_id AND s.line_type = 'sale'
                                 AND s.invoice_ts <= c.invoice_ts GROUP BY 1)
         WHERE ABS(tot - ABS(c.line_amount)) < 0.005)                         AS matching_sale_invoices
-FROM c ORDER BY ABS(c.line_amount) DESC""")
+FROM c ORDER BY ABS(c.line_amount) DESC, c.source_row""")
 show("F2c same question, summary over all such lines", """
 SELECT COUNT(*) AS lines_over_1000_nonproduct_cancel,
        COUNT(*) FILTER (WHERE customer_id IS NOT NULL) AS with_customer,
@@ -398,7 +421,7 @@ WITH c AS (SELECT source_row, invoice_no, stock_code, customer_id, invoice_ts, l
            FROM c)
 SELECT source_row, invoice_no, stock_code, customer_id, line_amount, matching_sale_lines, matching_sale_invoices
 FROM m WHERE (matching_sale_lines > 0 OR matching_sale_invoices > 0) AND source_row <> 222681
-ORDER BY ABS(line_amount) DESC""")
+ORDER BY ABS(line_amount) DESC, source_row""")
 show("G2b total of those other candidates (the X for the README)", """
 WITH c AS (SELECT source_row, customer_id, invoice_ts, line_amount
            FROM t WHERE line_type = 'cancellation' AND is_non_product
@@ -424,5 +447,18 @@ show("G2c candidate total as % of merchandise net revenue", """
 SELECT ROUND(100.0 * 38970.00 / SUM(line_amount), 3) AS override_pct_of_merch_net
 FROM t WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product""")
 
-OUT.write_text("\n".join(lines).lstrip() + "\n")
+# ================================================================ Round 4: junk descriptions
+# Found while making sample columns deterministic: the literal description '?' exists.
+# It matters for the display rule (most frequent non-null description per StockCode).
+show("H1  literal '?' descriptions", """
+SELECT COUNT(*) FILTER (WHERE TRIM(Description) = '?')                                AS lines_with_question_mark,
+       COUNT(DISTINCT UPPER(TRIM(StockCode))) FILTER (WHERE TRIM(Description) = '?')  AS codes_affected
+FROM raw""")
+show("H1b codes whose single most frequent description is '?' (ties broken alphabetically)", """
+WITH c AS (SELECT UPPER(TRIM(StockCode)) AS code, TRIM(Description) AS d, COUNT(*) AS n
+           FROM raw WHERE Description IS NOT NULL GROUP BY 1, 2),
+     r AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY code ORDER BY n DESC, d) AS rn FROM c)
+SELECT COUNT(*) AS codes_where_question_mark_is_top_description FROM r WHERE rn = 1 AND d = '?'""")
+
+OUT.write_text("\n".join(lines).lstrip() + "\n", encoding="utf-8")
 print(f"\n(output also written to {OUT.name})")

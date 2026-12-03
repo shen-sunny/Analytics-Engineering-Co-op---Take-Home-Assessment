@@ -1,11 +1,14 @@
 """Online Retail pipeline.
 
-STEP 0 ONLY (current state): obtain the source xlsx, then rebuild a Parquet copy.
-Later steps add: raw load into DuckDB, staging.sql, data quality checks.
+Steps: obtain the source xlsx -> rebuild a Parquet copy -> load raw into DuckDB ->
+run staging.sql -> run and report data quality checks. Exits non-zero if any 'fail'
+check has violations (a NULL violation count counts as a failure).
 
 Usage:
-    python pipeline.py                      # download from UCI, extract, rebuild Parquet
+    python pipeline.py                      # download from UCI, extract, build everything
     python pipeline.py --source FILE.xlsx   # use a local xlsx; skips download and extraction
+    python pipeline.py --out-dir DIR        # write the Parquet copy and the DuckDB file to DIR
+                                            # (default: data/); used by the tests
 """
 import argparse
 import hashlib
@@ -16,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 import certifi
+import duckdb
 import pandas as pd
 
 UCI_URL = "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
@@ -23,12 +27,13 @@ DOWNLOAD_TIMEOUT_S = 120  # per socket operation, not total: a stalled connectio
 
 ROOT = Path(__file__).resolve().parent
 RAW_DIR = ROOT / "data" / "raw"      # untrusted download lives here, nothing else
-CACHE_DIR = ROOT / "data" / "cache"
+DEFAULT_OUT_DIR = ROOT / "data"
 ZIP_PATH = RAW_DIR / "online_retail.zip"
 XLSX_PATH = RAW_DIR / "online_retail.xlsx"
-PARQUET_PATH = CACHE_DIR / "online_retail.parquet"
+STAGING_SQL = ROOT / "staging.sql"
 
 
+# ---------------------------------------------------------------- obtain the source file
 def download_zip() -> None:
     """Download the zip unless it is already present."""
     if ZIP_PATH.exists():
@@ -81,35 +86,107 @@ def resolve_source(source_arg: str | None) -> Path:
     return extract_xlsx()
 
 
-def rebuild_parquet(src: Path) -> pd.DataFrame:
+# ---------------------------------------------------------------- parquet copy
+def rebuild_parquet(src: Path, parquet_path: Path) -> int:
     """Read the whole spreadsheet (~10 s), tag each row with its position, write Parquet.
-    Rebuilt on every run: it is a typed, fast-to-read copy, not a skip-if-present cache."""
+    Rebuilt on every run: it is a typed, fast-to-read copy, not a skip-if-present cache.
+    Returns the number of rows read from the file (the audit's source_rows)."""
     # All text columns are read as strings. InvoiceNo/StockCode so C/A prefixes and
-    # letter suffixes (e.g. 'C536379', '85123A') are not mangled; CustomerID to avoid
-    # float ids (unverified until profiling); Description because the source mixes in
-    # stray numeric values, which Parquet rejects in a text column.
-    # Quantity/UnitPrice/InvoiceDate keep their native types.
+    # letter suffixes (e.g. 'C536379', '85123A') are not mangled; CustomerID because
+    # Excel stores ids as numbers (step 0b confirmed they load as clean 5-digit strings);
+    # Description because the source mixes in a stray numeric value (1 row), which
+    # Parquet rejects in a text column. Quantity/UnitPrice/InvoiceDate keep native types.
     text_cols = ["InvoiceNo", "StockCode", "Description", "CustomerID", "Country"]
     df = pd.read_excel(src, dtype={c: str for c in text_cols})
     # Zero-based dataframe position, assigned once before any filtering.
     # Spreadsheet row = source_row + 2 (header row, 1-based rows).
     df.insert(0, "source_row", range(len(df)))
-    CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    df.to_parquet(PARQUET_PATH, index=False)
-    return df
+    parquet_path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_parquet(parquet_path, index=False)
+    return len(df)
 
 
+# ---------------------------------------------------------------- database
+def build_database(db_path: Path, parquet_path: Path, source_name: str,
+                   source_rows: int, source_sha256: str) -> duckdb.DuckDBPyConnection:
+    """Rebuild the DuckDB file from scratch: raw load, load_audit, then staging.sql.
+    load_audit is CREATE OR REPLACE, so it always holds exactly this run's single row."""
+    for leftover in (db_path, Path(str(db_path) + ".wal")):
+        leftover.unlink(missing_ok=True)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(db_path))
+    con.execute("CREATE OR REPLACE TABLE raw_retail AS SELECT * FROM read_parquet(?)",
+                [str(parquet_path)])
+    con.execute(
+        """CREATE OR REPLACE TABLE load_audit AS
+           SELECT CAST(? AS VARCHAR) AS source_file, CAST(? AS BIGINT) AS source_rows,
+                  CAST(? AS VARCHAR) AS source_sha256, CAST(now() AS TIMESTAMP) AS loaded_at""",
+        [source_name, source_rows, source_sha256])
+    con.execute(STAGING_SQL.read_text())
+    return con
+
+
+# ---------------------------------------------------------------- checks
+def evaluate_checks(rows: list[tuple]) -> list[tuple]:
+    """Return the rows that must fail the run. A 'fail' check fails when its violation
+    count is > 0 or NULL (a NULL must never read as a pass); an unknown severity also
+    fails, so a typo in staging.sql cannot disable a check."""
+    failed = []
+    for name, severity, violations in rows:
+        if severity not in ("fail", "warn"):
+            failed.append((name, severity, violations))
+        elif severity == "fail" and (violations is None or violations > 0):
+            failed.append((name, severity, violations))
+    return failed
+
+
+def report_and_check(con: duckdb.DuckDBPyConnection) -> list[tuple]:
+    rows = con.execute("SELECT check_name, severity, violations FROM chk_results").fetchall()
+    failed = set(evaluate_checks(rows))
+    print("\n=== data quality checks (every warn count is quoted in the README) ===")
+    for name, severity, violations in rows:
+        status = "FAILED" if (name, severity, violations) in failed else "ok"
+        shown = "NULL" if violations is None else f"{violations:,}"
+        print(f"  [{severity:4}] {name:46} {shown:>10}  {status}")
+    return list(failed)
+
+
+def print_summaries(con: duckdb.DuckDBPyConnection) -> None:
+    pd.set_option("display.width", 200)
+    for title, sql in [
+        ("summary_line_types", "SELECT * FROM summary_line_types"),
+        ("summary_duplicate_sensitivity", "SELECT * FROM summary_duplicate_sensitivity"),
+        ("load_audit", "SELECT * FROM load_audit"),
+    ]:
+        print(f"\n=== {title} ===")
+        print(con.execute(sql).df().to_string(index=False))
+
+
+# ---------------------------------------------------------------- main
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Online Retail pipeline (step 0).")
+    parser = argparse.ArgumentParser(description="Online Retail pipeline.")
     parser.add_argument("--source", help="path to a local xlsx; skips download and extraction")
+    parser.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR),
+                        help="where the Parquet copy and retail.duckdb are written (default: data/)")
     args = parser.parse_args()
+    out_dir = Path(args.out_dir).expanduser().resolve()
+    parquet_path = out_dir / "cache" / "online_retail.parquet"
+    db_path = out_dir / "retail.duckdb"
 
     src = resolve_source(args.source)
-    print(f"Source: {src}")
-    print(f"SHA-256: {sha256_of(src)}")
-    df = rebuild_parquet(src)
-    print(f"Wrote {len(df):,} rows to {PARQUET_PATH.relative_to(ROOT)}")
-    print(df.dtypes.to_string())
+    sha = sha256_of(src)
+    print(f"Source: {src}\nSHA-256: {sha}")
+    source_rows = rebuild_parquet(src, parquet_path)
+    print(f"Read {source_rows:,} rows from the file; wrote {parquet_path}")
+
+    con = build_database(db_path, parquet_path, src.name, source_rows, sha)
+    print(f"Built {db_path}")
+    failed = report_and_check(con)
+    print_summaries(con)
+    con.close()
+    if failed:
+        raise SystemExit(f"\nData quality checks FAILED: {failed}")
+    print("\nAll fail-level checks passed.")
 
 
 if __name__ == "__main__":

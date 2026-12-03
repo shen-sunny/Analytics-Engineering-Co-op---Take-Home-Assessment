@@ -1,0 +1,11 @@
+rows compared: 541,909
+rows present on only one side: 0
+classification mismatches: 0
+
+line_type counts (pandas | staging):
+                     pandas  staging
+sale                 530103   530103
+cancellation           9288     9288
+stock_adjustment       1336     1336
+zero_price             1179     1179
+bad_debt_adjustment       3        3
