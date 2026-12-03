@@ -254,6 +254,36 @@ LEFT JOIN v_product_description d USING (effective_stock_code)
 ORDER BY p.net_revenue DESC, p.effective_stock_code;
 
 
+-- ---------------------------------------------------------------- geographic breakdown (dashboard table)
+-- Net merchandise revenue by INVOICE country over the selected dates (no country parameter: the
+-- table shows every country). Same scope and rules as fn_monthly_revenue, so the rows add up to
+-- its total (checked in chk_metrics). orders = AOV orders, from the same order grain.
+CREATE OR REPLACE MACRO fn_revenue_by_country(p_from := NULL, p_to := NULL) AS TABLE
+WITH r AS (
+    SELECT country,
+           COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'sale'), 0)         AS gross_sales,
+           COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'cancellation'), 0) AS cancellations,
+           SUM(line_amount)                                                        AS net_revenue
+    FROM v_revenue_lines
+    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product
+      AND (p_from IS NULL OR invoice_date >= p_from)
+      AND (p_to IS NULL OR invoice_date <= p_to)
+    GROUP BY country
+),
+o AS (
+    SELECT country, COUNT(*) AS orders
+    FROM v_order
+    WHERE (p_from IS NULL OR invoice_date >= p_from)
+      AND (p_to IS NULL OR invoice_date <= p_to)
+    GROUP BY country
+)
+SELECT r.country, r.gross_sales, r.cancellations, r.net_revenue,
+       COALESCE(o.orders, 0)                       AS orders,
+       r.net_revenue / SUM(r.net_revenue) OVER ()  AS share_of_net_revenue
+FROM r LEFT JOIN o USING (country)
+ORDER BY r.net_revenue DESC, r.country;
+
+
 -- ---------------------------------------------------------------- the five KPI views
 CREATE OR REPLACE VIEW kpi_monthly_revenue   AS SELECT * FROM fn_monthly_revenue();
 CREATE OR REPLACE VIEW kpi_customer_retention AS SELECT * FROM fn_retention();
@@ -304,6 +334,13 @@ SELECT 'metric_retention_rate_in_bounds', 'fail',
        (SELECT COUNT(*) FROM kpi_customer_retention
         WHERE retention_rate IS NULL OR retention_rate < 0 OR retention_rate > 1
            OR retained_customers > active_customers)
+UNION ALL
+-- The country table must add up to merchandise net revenue (and to the AOV order count).
+SELECT 'metric_country_revenue_reconciles', 'fail',
+       COALESCE(CASE WHEN ABS((SELECT SUM(net_revenue) FROM fn_revenue_by_country())
+                            - (SELECT SUM(net_revenue) FROM kpi_monthly_revenue)) < 0.01
+                      AND (SELECT SUM(orders) FROM fn_revenue_by_country())
+                        = (SELECT COUNT(*) FROM v_order) THEN 0 ELSE 1 END, 1)
 UNION ALL
 -- Informational: how many retention points are flagged partial (expected 1: Nov -> Dec 2011).
 SELECT 'metric_retention_partial_months_flagged', 'warn',

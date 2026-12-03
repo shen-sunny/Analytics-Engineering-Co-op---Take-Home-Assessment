@@ -33,7 +33,11 @@ def sql_args(p_from=None, p_to=None, p_country=None) -> str:
 
 
 def query(con, macro: str, **kw) -> pd.DataFrame:
-    df = con.execute(f"SELECT * FROM {macro}({sql_args(**kw)})").df()
+    args = sql_args(**kw)
+    if macro == "fn_revenue_by_country":          # the table shows every country: no country argument
+        assert kw.get("p_country") is None
+        args = args.rsplit(", ", 1)[0]
+    df = con.execute(f"SELECT * FROM {macro}({args})").df()
     for col in ("month", "next_month"):
         if col in df:
             df[col] = pd.to_datetime(df[col]).dt.date
@@ -167,6 +171,19 @@ def test_synthetic_top_products_rank_and_description_rule():
     assert p.description["X1"] == "BETA"     # ALPHA and BETA tie at 2 lines: most recent wins
     assert p.description["X2"] == "GAMMA"    # most frequent beats the latest one-off (DELTA)
     assert p.description["X3"] == "X3"       # no description at all: falls back to the code
+
+
+def test_synthetic_revenue_by_country():
+    con = synthetic_db()
+    c = query(con, "fn_revenue_by_country").set_index("country")
+    # Merchandise sales + cancellations by INVOICE country; the POST line is non-product and left out.
+    # UK 100+200+80+50+50+25+70-50+10 = 535; FR 600+300+90+400 = 1390; cancellation-only Spain -20, Germany -30.
+    assert list(c.index) == ["FR", "UK", "Spain", "Germany"]            # ordered by net revenue, descending
+    assert list(c.net_revenue) == [1390, 535, -20, -30]
+    assert list(c.orders) == [4, 8, 0, 0]                                # cancellation-only countries have no orders
+    assert c.net_revenue.sum() == 1875 == query(con, "fn_monthly_revenue").net_revenue.sum()
+    jan = query(con, "fn_revenue_by_country", p_from=date(2011, 1, 1), p_to=date(2011, 1, 31)).set_index("country")
+    assert dict(jan.net_revenue) == {"FR": 600, "UK": 300, "Spain": -20, "Germany": -30}
 
 
 def test_synthetic_all_checks_pass():

@@ -1,0 +1,8 @@
+[theme]
+base = "light"
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

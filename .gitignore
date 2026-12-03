@@ -8,3 +8,6 @@ data/raw/
 data/cache/
 *.duckdb
 *.duckdb.wal
+
+# Local assistant settings
+.claude/

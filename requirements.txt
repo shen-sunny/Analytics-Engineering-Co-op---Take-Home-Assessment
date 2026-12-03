@@ -4,3 +4,6 @@ openpyxl==3.1.5
 duckdb==2.0.1
 streamlit==1.68.0
 certifi==2026.11.20
+altair==6.3.0
+pillow==13.0.0
+websockets==17.4

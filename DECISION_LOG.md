@@ -198,6 +198,37 @@ Run against the real database with one-off scripts that are not in the repo (the
 - **Documentation:** all five KPI sections contain the four labelled fields (checked by parsing `metrics_documentation.md`); content quality is a separate question.
 - **Revisit items:** R1 duplicates kept flag-only, justified by 0.219% (£21,390.72 over 5,257 lines); R2 `unmarked_return` moot, justified by 0 such lines and 0 of the 1,336 non-C negative-quantity lines priced above zero; R3 outliers left in with a caveat, justified by overall mean £519.47 vs £507.10 (-2.38%) with the median at £302.59, but note the monthly effect (Jan 2011 -11.40%, Dec 2011 -27.28%) was not part of the original reasoning and makes the median companion mandatory on any monthly chart.
 
+## Step 5 results (dashboard)
+
+Built: `app.py` (single Streamlit page), `.streamlit/config.toml` (light theme, viewer toolbar), `fn_revenue_by_country` + `metric_country_revenue_reconciles` in the metrics layer, `tests/test_app.py` (15 tests, headless `AppTest`), `tests/mutation_check_app.py` (10 mutations), `verification/export_dashboard.py` (real server + headless Chrome over DevTools), `dashboard.pdf` and `dashboard_screenshots/` (one unfiltered, one France / Mar-Sep 2011). `requirements.txt` gained `altair`, `pillow`, `websockets`.
+
+Design: the app does no arithmetic. Every number comes from a macro call (`fn_monthly_revenue`, `fn_retention`, `fn_retention_tile`, `fn_aov_tile`, `fn_customer_revenue_tile`, `fn_top_products`, `fn_revenue_by_country`); sums over macro output are done in SQL, and pandas only formats and plots (a test forbids `.groupby`, `.sum`, `.mean`, `.median`, `.agg`, `.merge` in `app.py`). The country table uses the selected dates and ignores the country filter, so every country is listed. Filters can be preset through the URL (`?country=...&from=...&to=...`), which is how the filtered screenshot is reproducible. No monthly AOV chart was built, so the P1 rule (median beside the mean) is met by the AOV tile showing both.
+
+Visual review found defects that no value-based test could: the country table's Share column printed 0.85% for the UK (true 84.71%; the format did not scale), tiles and labels were truncated, money had no thousands separators and one sign was misplaced, the retention x-axis repeated a month on short ranges, and the first screenshot export was a blank page (Chrome's virtual-time shortcut does not wait for Streamlit's websocket; replaced by a DevTools client that waits until all 7 tiles and 3 charts are present). All fixed and re-checked by eye; the numbers are re-verified by the tests.
+
+Evidence: clean-state run in a fresh copy (no `.venv`, no `data/`): fresh virtualenv from `requirements.txt`, `python pipeline.py` (including the UCI download) exits 0, the real server renders in Chrome, 15/15 dashboard tests pass there. All suites on the final state: checks 14/14, metrics 17/17, app 15/15, regression 0 unexpected differences, cross-check 0 mismatches, all three mutation harnesses catch every mutation.
+
+Known limits: the PDF shows the first 10 of 38 country rows (the table scrolls on the live page); the date filter on retention works on whole calendar months; the dashboard is not deployed (step 7 is optional); `.claude/` is untracked and was not added.
+
+## For the README (step 6)
+
+- One line on the country table: the PDF shows only the top 10 of 38 country rows; the full table is in the live app and in the SQL macro `fn_revenue_by_country`.
+- `--source` accepts only a file with exactly 541,909 rows (R9).
+- Refresh: rerun `python pipeline.py`, then reload the page; no app restart is needed. Tested by rebuilding the database underneath a running app session (no error, same tiles). The caches are keyed by the database file's modification time. Caveat: tested in-process with Streamlit's `AppTest`, not in a live browser session.
+- Every percentage comes from `verification/readme_figures_output.txt`.
+
+## Walkthrough notes: how AI-generated work was supervised
+
+Checks that looked like they worked but could not fail, and what caught each:
+1. The end-to-end truncation test passed only because the 2,000-row slice lacked the override row; the real truncation guard was a warning. Caught in review of the evidence; fixed by R9 and a test that isolates the guard.
+2. The NULL-handling test stayed green with the SQL `COALESCE` removed, because the Python NULL guard covered for it. Caught by mutation testing; the test now asserts both layers.
+3. Assertions ending `or True` (twice in the metric tests, once more in the first draft of the country test). Caught by reading the tests and by the mutation harness; replaced with exact hand-computed expectations.
+4. The first dashboard export reported success but wrote a blank page. Caught by looking at the file and by its suspiciously small size; the exporter now waits for the page to render.
+5. An end-to-end test that no in-process mutation could reach (it runs `pipeline.py` as a subprocess). Caught by the mutation harness reporting it as green; verified separately by editing the real file and restoring it.
+6. The Share column showed 0.85% for the UK (true 84.71%) while 15 value-based tests passed: the tests verified values, not what is displayed. Caught only by viewing the rendered page.
+
+The methods that worked: mutation testing of the tests themselves, independent re-implementations (pandas, separate SQL from the raw table), reconciling totals both ways, and looking at the output.
+
 ## AI usage
 
 - Claude Code used as a scoping sounding board (Phase 1) and for step-by-step implementation (Phase 2), under a workflow where I made the scope and design decisions and reviewed each step before the next.

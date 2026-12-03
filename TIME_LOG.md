@@ -22,13 +22,15 @@ the dashboard becomes a minimal page captured as screenshots and deployment is s
 | 3-4b | Step 3-4 verification pass (reconciliations, independent retention, country determinism incl. a full rebuild, description rule, doc fields) | unplanned | ~6 min agent execution, estimated from tool run times; excludes your review time | done, awaiting review |
 | 3-4 | Grain views + KPI macros, doc fields written as each lands (incl. 16 tests, 10-mutation check, README-figures script, P1 and P2) | 60 min | ~10 min wall-clock for the build and checks (00:11:28 to 00:21:15 on 2026-12-03) plus ~3 min for the logs; excludes your review time. Far under plan, and the shell clock cannot see your own thinking or review time | done, awaiting review |
 | - | **Checkpoint ~2.5 h** | | | |
-| 5 | Streamlit page | 35 min | | not started |
+| 5 | Streamlit page (incl. country macro, 15 app tests, 10-mutation check, PDF export, clean-state run) | 35 min | ~40 min agent execution, estimated from the number and length of tool runs (about 12 min of tool time plus generation); likely **over the 35 min cap**. The shell clock (10:33 to 12:52 on 2026-12-03) includes waiting and is not usable. Extra time went to the blank-screenshot problem and to visual fixes; excludes your review time | done, awaiting review |
+| 3-5 | Commit of Step 3-4 (9fa7059) | unplanned | ~1 min | done |
 | 6 | README + final log | 20 min | | not started |
 | 7 | Optional deploy (only if 15+ min remain) | - | | not started |
 
 **Total planned:** 3 h 25 min (205 min) before optional deploy.
 **Total actual:** TODO (the candidate's to complete). What the log supports so far, through Step 3-4:
-137 min of logged agent time (0a 3, 0b 10, 0c 8, 0d 5, 0e 3, 1-2 58, 1-2b 10, 1-2c 5, 2-3 16, 3-4 13,
-3-4b 6), plus under 30 min of planning (estimate): at most about 167 min, or 2 h 47 min. The agent-time figures are on mixed bases: 1-2, 2-3 and 3-4 are
+178 min of logged agent time (0a 3, 0b 10, 0c 8, 0d 5, 0e 3, 1-2 58, 1-2b 10, 1-2c 5, 2-3 16, 3-4 13,
+3-4b 6, 5 ~40, 3-5 1), plus under 30 min of planning (estimate): at most about 208 min, or 3 h 28 min,
+before the README (step 6) and any deploy. The agent-time figures are on mixed bases: 1-2, 2-3 and 3-4 are
 wall-clock between the first and last timestamps of the step, the others are estimates from tool run times.
 Not included: Step 0 (never timed) and the candidate's own reading and review time.

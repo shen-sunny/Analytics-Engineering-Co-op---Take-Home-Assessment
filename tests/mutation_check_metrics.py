@@ -62,10 +62,16 @@ MUTATIONS = {
         "0",
         ["test_synthetic_monthly_revenue", "test_synthetic_all_checks_pass"], []),
     "top products include non-product codes": (
-        "    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product\n      AND (p_from",
-        "    WHERE line_type IN ('sale', 'cancellation')\n      AND (p_from",
+        "    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product\n      AND (p_from IS NULL OR invoice_date >= p_from)\n"
+        "      AND (p_to IS NULL OR invoice_date <= p_to)\n      AND (p_country IS NULL OR country = p_country)\n    GROUP BY effective_stock_code",
+        "    WHERE line_type IN ('sale', 'cancellation')\n      AND (p_from IS NULL OR invoice_date >= p_from)\n"
+        "      AND (p_to IS NULL OR invoice_date <= p_to)\n      AND (p_country IS NULL OR country = p_country)\n    GROUP BY effective_stock_code",
         ["test_synthetic_top_products_rank_and_description_rule"],
         ["test_real_top_products_uses_effective_code_and_matches_pandas"]),
+    "country table loses its zero-order countries (COALESCE dropped)": (
+        "COALESCE(o.orders, 0)                       AS orders",
+        "o.orders                                    AS orders",
+        ["test_synthetic_revenue_by_country"], []),
 }
 
 all_red = True
