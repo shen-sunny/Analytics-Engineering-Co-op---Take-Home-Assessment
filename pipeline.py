@@ -1,7 +1,8 @@
 """Online Retail pipeline.
 
 Steps: obtain the source xlsx -> rebuild a Parquet copy -> load raw into DuckDB ->
-run staging.sql -> run and report data quality checks. Exits non-zero if any 'fail'
+run staging.sql -> run metrics_definitions.sql -> run and report data quality checks
+(chk_results from staging, chk_metrics from the metrics layer). Exits non-zero if any 'fail'
 check has violations (a NULL violation count counts as a failure).
 
 Usage:
@@ -31,6 +32,7 @@ DEFAULT_OUT_DIR = ROOT / "data"
 ZIP_PATH = RAW_DIR / "online_retail.zip"
 XLSX_PATH = RAW_DIR / "online_retail.xlsx"
 STAGING_SQL = ROOT / "staging.sql"
+METRICS_SQL = ROOT / "metrics_definitions.sql"
 
 
 # ---------------------------------------------------------------- obtain the source file
@@ -123,6 +125,7 @@ def build_database(db_path: Path, parquet_path: Path, source_name: str,
                   CAST(? AS VARCHAR) AS source_sha256, CAST(now() AS TIMESTAMP) AS loaded_at""",
         [source_name, source_rows, source_sha256])
     con.execute(STAGING_SQL.read_text())
+    con.execute(METRICS_SQL.read_text())   # grain views, KPI macros, kpi_* views, chk_metrics
     return con
 
 
@@ -141,7 +144,10 @@ def evaluate_checks(rows: list[tuple]) -> list[tuple]:
 
 
 def report_and_check(con: duckdb.DuckDBPyConnection) -> list[tuple]:
-    rows = con.execute("SELECT check_name, severity, violations FROM chk_results").fetchall()
+    rows = con.execute(
+        """SELECT check_name, severity, violations FROM chk_results
+           UNION ALL
+           SELECT check_name, severity, violations FROM chk_metrics""").fetchall()
     failed = set(evaluate_checks(rows))
     print("\n=== data quality checks (every warn count is quoted in the README) ===")
     for name, severity, violations in rows:
