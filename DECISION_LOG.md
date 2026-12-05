@@ -166,7 +166,7 @@ Run against the real database and the real spreadsheet, with one-off scripts tha
 
 ## Step 3-4 results (metrics layer)
 
-Built: `metrics_definitions.sql` (grain views `v_revenue_lines`, `v_order`, `v_customer_month`, `v_customer_country`, `v_product_description`, `v_data_bounds`; 9 table macros `fn_*`; 5 views `kpi_*`; `chk_metrics`), `metrics_documentation.md`, `tests/test_metrics.py`, `tests/mutation_check_metrics.py`, `verification/readme_figures.py`. `pipeline.py` now also runs the metrics SQL and reports `chk_metrics`.
+Built: `metrics_definitions.sql` (grain views `v_revenue_lines`, `v_merchandise_lines`, `v_order`, `v_customer_month`, `v_customer_country`, `v_product_description`, `v_data_bounds`; 9 table macros `fn_*`; 5 views `kpi_*`; `chk_metrics`), `metrics_documentation.md`, `tests/test_metrics.py`, `tests/mutation_check_metrics.py`, `verification/readme_figures.py`. `pipeline.py` now also runs the metrics SQL and reports `chk_metrics`.
 
 Design decisions taken while building (all follow the settled design):
 - Each KPI is one macro `fn_*(p_from, p_to, p_country)`; the five `kpi_*` views call it with no filters (D5). Parameter names are prefixed `p_` because a parameter called `country` would shadow the column. NULL-default date parameters need an explicit `CAST(... AS DATE)` inside `date_trunc` (DuckDB cannot type a bare NULL there).
@@ -209,6 +209,34 @@ Visual review found defects that no value-based test could: the country table's 
 Evidence: clean-state run in a fresh copy (no `.venv`, no `data/`): fresh virtualenv from `requirements.txt`, `python pipeline.py` (including the UCI download) exits 0, the real server renders in Chrome, 15/15 dashboard tests pass there. All suites on the final state: checks 14/14, metrics 17/17, app 15/15, regression 0 unexpected differences, cross-check 0 mismatches, all three mutation harnesses catch every mutation.
 
 Known limits: the PDF shows the first 10 of 38 country rows (the table scrolls on the live page); the date filter on retention works on whole calendar months; the dashboard is not deployed (step 7 is optional); `.claude/` is untracked and was not added.
+
+## Redundancy review (after Step 6)
+
+Read every file, ran an AST scan for unused imports, functions and constants (none found), and
+counted repeated SQL and Python fragments. Changed only what could be proved behaviour-neutral:
+
+- **One definition of "merchandise" in SQL.** The filter `line_type IN ('sale','cancellation') AND NOT is_non_product`
+  was written out four times (customer revenue, top products, country table, one metric check). It is now the view
+  `v_merchandise_lines`; those four read it. `fn_monthly_revenue` still reads `v_revenue_lines` because it also reports
+  the non-product lines as `other_charges`. The matching mutation now weakens the view and must turn three tests red.
+- **Removed `country_from_sale`** from `v_customer_country`: no query, test or document read it.
+- **One test runner.** The identical `__main__` block in three test files is now `tests/_support.py`.
+- **One copy of the R4 candidate query** in `verification/readme_figures.py` (it was pasted into two figures).
+- Dead leftovers: an unused `import sys` (two files), an unused variable, an unused parameter.
+
+Proof that no number moved: rebuilt the database and compared 58 queries (every macro under six filter
+combinations, every kpi_ view, both check views; 237,159 cells), joined on each query's key. Zero value differences. Both generated
+outputs (`readme_figures_output.txt`, `classification_crosscheck_output.txt`) regenerate byte-identical. Tests 14/14,
+17/17, 15/15; all three mutation harnesses catch every mutation; regression diff 0 problems.
+
+**Found, not fixed (needs a decision): P6.** `revenue_rank` in `fn_top_products` ranks on a floating-point sum, so
+products whose true revenue is equal can swap ranks between builds. Two fresh builds of the ORIGINAL SQL disagree on
+278 rank values; the top-10 list is unaffected (it orders by revenue, then code). Fix if wanted: rank on `ROUND(net_revenue, 2)`.
+
+**Left on purpose** (looks redundant, is not): the pandas and SQL re-implementations of the classification and the KPIs
+(`verification/classification_crosscheck.py`, the inline logic in `profile_data.py`, the pandas side of `tests/test_metrics.py`)
+are independent checks, so removing them would remove the evidence. `dashboard_screenshots/*.png` are the pages of
+`dashboard.pdf`, kept because they open directly on GitHub.
 
 ## For the README (step 6): all four items are in README.md
 

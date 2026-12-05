@@ -53,7 +53,9 @@ SELECT 38970.00 AS override_amount, net_after, net_after + 38970.00 AS net_befor
        100.0 * 38970.00 / (net_after + 38970.00) AS pct_of_net_before_override,
        100.0 * 38970.00 / net_after              AS pct_of_net_after_override
 FROM m""", 3)
-show("P2c the 9 unverified amount-matched candidates (R4): total and share of merchandise net revenue", """
+# The R4 candidates: non-product credits over 1,000 with a customer, each tested for an earlier
+# same-customer sale of exactly that amount (as one line, or as a whole invoice). Used by P2c and P2h.
+CANDIDATES_CTE = """
 WITH c AS (SELECT source_row, customer_id, invoice_ts, line_amount
            FROM stg_transactions
            WHERE line_type = 'cancellation' AND is_non_product
@@ -67,7 +69,8 @@ WITH c AS (SELECT source_row, customer_id, invoice_ts, line_amount
                                     WHERE s.customer_id = c.customer_id AND s.line_type = 'sale'
                                       AND s.invoice_ts <= c.invoice_ts GROUP BY 1)
               WHERE ABS(tot - ABS(c.line_amount)) < 0.005) AS matching_sale_invoices
-           FROM c),
+           FROM c)"""
+show("P2c the 9 unverified amount-matched candidates (R4): total and share of merchandise net revenue", CANDIDATES_CTE + """,
      net AS (SELECT SUM(net_revenue) AS merch_net FROM kpi_monthly_revenue)
 SELECT COUNT(*) FILTER (WHERE matching_sale_lines > 0 OR matching_sale_invoices > 0)               AS candidates,
        SUM(ABS(line_amount)) FILTER (WHERE matching_sale_lines > 0 OR matching_sale_invoices > 0)  AS candidates_total_abs,
@@ -132,20 +135,10 @@ FROM stg_transactions
 WHERE (effective_stock_code LIKE 'GIFT\\_%' ESCAPE '\\' OR effective_stock_code = 'PADS'
        OR effective_stock_code LIKE 'DCGS%')
 GROUP BY ALL ORDER BY group_name""", 2)
-show("P2h the 9 candidates by customer (how concentrated they are)", """
-WITH c AS (SELECT customer_id, invoice_ts, line_amount FROM stg_transactions
-           WHERE line_type = 'cancellation' AND is_non_product AND ABS(line_amount) > 1000
-             AND customer_id IS NOT NULL),
-     m AS (SELECT c.*,
-             (SELECT COUNT(*) FROM stg_transactions s WHERE s.customer_id = c.customer_id AND s.line_type = 'sale'
-                AND s.invoice_ts <= c.invoice_ts AND ABS(s.line_amount - ABS(c.line_amount)) < 0.005) AS ml,
-             (SELECT COUNT(*) FROM (SELECT s.invoice_no, SUM(s.line_amount) AS tot FROM stg_transactions s
-                                    WHERE s.customer_id = c.customer_id AND s.line_type = 'sale'
-                                      AND s.invoice_ts <= c.invoice_ts GROUP BY 1)
-              WHERE ABS(tot - ABS(c.line_amount)) < 0.005) AS mi
-           FROM c)
+show("P2h the 9 candidates by customer (how concentrated they are)", CANDIDATES_CTE + """
 SELECT customer_id, COUNT(*) AS candidate_lines, SUM(ABS(line_amount)) AS total_abs
-FROM m WHERE ml > 0 OR mi > 0 GROUP BY customer_id ORDER BY candidate_lines DESC, customer_id""", 2)
+FROM m WHERE matching_sale_lines > 0 OR matching_sale_invoices > 0
+GROUP BY customer_id ORDER BY candidate_lines DESC, customer_id""", 2)
 
 show("P3 revenue by country: share of merchandise net revenue (the dashboard table's Share column)", """
 SELECT country, net_revenue, share_of_net_revenue FROM fn_revenue_by_country() ORDER BY net_revenue DESC LIMIT 3""", 4)

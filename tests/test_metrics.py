@@ -9,13 +9,13 @@ Two kinds of evidence:
     python tests/test_metrics.py        # plain runner (needs data/retail.duckdb: run pipeline.py)
     pytest tests/test_metrics.py
 """
-import sys
 from datetime import date
 from pathlib import Path
 
 import duckdb
 import numpy as np
 import pandas as pd
+from _support import scalar
 
 ROOT = Path(__file__).resolve().parents[1]
 METRICS_SQL = ROOT / "metrics_definitions.sql"
@@ -138,9 +138,9 @@ def test_synthetic_customer_revenue_left_join_and_reconciliation():
     assert dict(clv.net_revenue) == {"A": 230, "B": 200, "C": 690, "D": 300, "E": 400, "G": 60, "F": -30}
     assert clv.loc["F", "has_sale_in_range"] == False and clv.loc["G", "has_sale_in_range"] == True  # noqa: E712
     assert clv.customer_country.notna().all()                   # LEFT JOIN: nobody lost, nobody unplaced
-    merch_with_customer = con.execute(
-        "SELECT SUM(line_amount) FROM stg_transactions WHERE customer_id IS NOT NULL "
-        "AND NOT is_non_product AND line_type IN ('sale','cancellation')").fetchone()[0]
+    merch_with_customer = scalar(
+        con, "SELECT SUM(line_amount) FROM stg_transactions WHERE customer_id IS NOT NULL "
+             "AND NOT is_non_product AND line_type IN ('sale','cancellation')")
     assert clv.net_revenue.sum() == merch_with_customer == 1850
     tile = query(con, "fn_customer_revenue_tile").iloc[0]
     assert (tile.customers, tile.customers_without_a_sale_in_range) == (7, 1)
@@ -159,7 +159,7 @@ def test_synthetic_aov_mean_and_median():
     # 12 orders worth 900 + 505 + 160 + 410 = 1975; sorted values 10,25,50,50,70,80,90,100,200,300,400,600
     assert tile.orders == 12 and tile.mean_order_value == 1975 / 12 and tile.median_order_value == 85
     # cancellation invoices are not orders: C1..C3 never appear
-    assert con.execute("SELECT COUNT(*) FROM v_order WHERE invoice_no LIKE 'C%'").fetchone()[0] == 0
+    assert scalar(con, "SELECT COUNT(*) FROM v_order WHERE invoice_no LIKE 'C%'") == 0
 
 
 def test_synthetic_top_products_rank_and_description_rule():
@@ -319,16 +319,5 @@ def test_real_metric_checks_pass():
 
 
 if __name__ == "__main__":
-    if not BASE_DB.exists():
-        sys.exit("data/retail.duckdb not found: run `python pipeline.py` first")
-    tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
-    failed = 0
-    for name, fn in tests:
-        try:
-            fn()
-            print(f"PASS  {name}")
-        except Exception as exc:  # report every failure
-            failed += 1
-            print(f"FAIL  {name}: {type(exc).__name__}: {exc}")
-    print(f"\n{len(tests) - failed}/{len(tests)} passed")
-    sys.exit(1 if failed else 0)
+    from _support import run_all
+    run_all(globals(), BASE_DB)

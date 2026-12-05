@@ -20,6 +20,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import pipeline  # noqa: E402
+from _support import one_row, scalar  # noqa: E402
 
 BASE_DB = ROOT / "data" / "retail.duckdb"
 PARQUET = ROOT / "data" / "cache" / "online_retail.parquet"
@@ -94,9 +95,8 @@ def test_null_in_load_audit_counts_as_violation_not_pass():
     with tempfile.TemporaryDirectory() as d:
         con = copy_of_db(Path(d))
         con.execute("UPDATE load_audit SET source_rows = NULL")
-        violations = con.execute(
-            "SELECT violations FROM chk_results WHERE check_name = 'source_to_raw_row_count'"
-        ).fetchone()[0]
+        violations = scalar(
+            con, "SELECT violations FROM chk_results WHERE check_name = 'source_to_raw_row_count'")
         assert violations == 1, f"SQL layer let a NULL through: {violations!r}"
         assert "source_to_raw_row_count" in failing_checks(con)
 
@@ -124,12 +124,12 @@ def test_shifted_rows_make_the_override_fail_instead_of_retargeting():
 def test_override_changes_effective_code_but_never_the_raw_code():
     with tempfile.TemporaryDirectory() as d:
         con = copy_of_db(Path(d))
-        raw_code, eff_code, is_override, is_non_product, line_type = con.execute(
-            """SELECT stock_code, effective_stock_code, is_override, is_non_product, line_type
-               FROM stg_transactions WHERE source_row = 222681""").fetchone()
+        raw_code, eff_code, is_override, is_non_product, line_type = one_row(
+            con, """SELECT stock_code, effective_stock_code, is_override, is_non_product, line_type
+                    FROM stg_transactions WHERE source_row = 222681""")
         assert (raw_code, eff_code, is_override) == ("M", "22502", True)
         assert is_non_product is False and line_type == "cancellation"
-        assert con.execute("SELECT COUNT(*) FROM stg_transactions WHERE is_override").fetchone()[0] == 1
+        assert scalar(con, "SELECT COUNT(*) FROM stg_transactions WHERE is_override") == 1
 
 
 # ---------------------------------------------------------------- load_audit and exit code
@@ -140,7 +140,7 @@ def test_load_audit_is_replaced_not_appended():
             con = pipeline.build_database(db, PARQUET, "t.xlsx", 541909, "abc")
             con.close()
         con = duckdb.connect(str(db))
-        assert con.execute("SELECT COUNT(*) FROM load_audit").fetchone()[0] == 1
+        assert scalar(con, "SELECT COUNT(*) FROM load_audit") == 1
         assert failing_checks(con) == set()
 
 
@@ -187,23 +187,12 @@ def test_pipeline_exits_nonzero_on_a_truncated_input_file():
         proc = subprocess.run(
             [sys.executable, str(ROOT / "pipeline.py"), "--source", str(tiny),
              "--out-dir", str(Path(d) / "out")],
-            capture_output=True, text=True)
+            capture_output=True, text=True, check=False)   # the test asserts on returncode itself
         assert proc.returncode != 0, proc.stdout[-500:]
         failed_lines = [ln for ln in proc.stdout.splitlines() if ln.rstrip().endswith("FAILED")]
         assert any("source_vs_documented_row_count" in ln for ln in failed_lines), failed_lines
 
 
 if __name__ == "__main__":
-    if not BASE_DB.exists():
-        sys.exit("data/retail.duckdb not found: run `python pipeline.py` first")
-    tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
-    failed = 0
-    for name, fn in tests:
-        try:
-            fn()
-            print(f"PASS  {name}")
-        except Exception as exc:  # report every failure, not just the first
-            failed += 1
-            print(f"FAIL  {name}: {type(exc).__name__}: {exc}")
-    print(f"\n{len(tests) - failed}/{len(tests)} passed")
-    sys.exit(1 if failed else 0)
+    from _support import run_all
+    run_all(globals(), BASE_DB)

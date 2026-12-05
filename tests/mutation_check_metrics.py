@@ -61,12 +61,14 @@ MUTATIONS = {
         "COALESCE(SUM(line_amount) FILTER (WHERE is_non_product), 0)",
         "0",
         ["test_synthetic_monthly_revenue", "test_synthetic_all_checks_pass"], []),
-    "top products include non-product codes": (
-        "    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product\n      AND (p_from IS NULL OR invoice_date >= p_from)\n"
-        "      AND (p_to IS NULL OR invoice_date <= p_to)\n      AND (p_country IS NULL OR country = p_country)\n    GROUP BY effective_stock_code",
-        "    WHERE line_type IN ('sale', 'cancellation')\n      AND (p_from IS NULL OR invoice_date >= p_from)\n"
-        "      AND (p_to IS NULL OR invoice_date <= p_to)\n      AND (p_country IS NULL OR country = p_country)\n    GROUP BY effective_stock_code",
-        ["test_synthetic_top_products_rank_and_description_rule"],
+    # The single definition of "merchandise" feeds customer revenue, top products and the country
+    # table, so weakening it must turn all three tests red.
+    "merchandise view includes non-product codes": (
+        "WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product;",
+        "WHERE line_type IN ('sale', 'cancellation');",
+        ["test_synthetic_top_products_rank_and_description_rule",
+         "test_synthetic_customer_revenue_left_join_and_reconciliation",
+         "test_synthetic_revenue_by_country"],
         ["test_real_top_products_uses_effective_code_and_matches_pandas"]),
     "country table loses its zero-order countries (COALESCE dropped)": (
         "COALESCE(o.orders, 0)                       AS orders",
@@ -77,7 +79,7 @@ MUTATIONS = {
 all_red = True
 
 
-def expect_red(label: str, test_name: str) -> None:
+def expect_red(test_name: str) -> None:
     global all_red
     try:
         getattr(tm, test_name)()
@@ -97,7 +99,7 @@ for label, (old, new, synthetic_tests, real_tests) in MUTATIONS.items():
         mutated_path.write_text(mutated_sql)
         tm.METRICS_SQL = mutated_path                      # the synthetic tests read this path
         for name in synthetic_tests:
-            expect_red(label, name)
+            expect_red(name)
         if real_tests:
             db_copy = Path(d) / "copy.duckdb"
             shutil.copy(REAL_DB, db_copy)
@@ -107,7 +109,7 @@ for label, (old, new, synthetic_tests, real_tests) in MUTATIONS.items():
             tm.BASE_DB = db_copy
             tm._cache.clear()
             for name in real_tests:
-                expect_red(label, name)
+                expect_red(name)
             tm.BASE_DB = REAL_DB
             tm._cache.clear()
     tm.METRICS_SQL = ROOT / "metrics_definitions.sql"

@@ -8,13 +8,13 @@ and compare them with values computed straight from the database.
 """
 import io
 import re
-import sys
 from datetime import date
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 import pyarrow as pa
+from _support import one_row, scalar
 from streamlit.testing.v1 import AppTest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,12 +76,12 @@ def test_clean_start_no_exceptions_and_five_tiles():
 def test_unfiltered_tiles_equal_the_kpi_views():
     t = tiles(run_app())
     con = db()
-    net = con.execute("SELECT SUM(net_revenue) FROM kpi_monthly_revenue").fetchone()[0]
-    retention = con.execute("SELECT SUM(retained_customers) * 1.0 / SUM(active_customers) "
-                            "FROM kpi_customer_retention WHERE NOT next_month_is_partial").fetchone()[0]
-    mean, median = con.execute("SELECT AVG(order_value), MEDIAN(order_value) FROM v_order").fetchone()
-    cmean, cmedian = con.execute("SELECT AVG(net_revenue), MEDIAN(net_revenue) FROM kpi_customer_revenue").fetchone()
-    top = con.execute("SELECT stock_code FROM kpi_top_products ORDER BY revenue_rank, stock_code LIMIT 1").fetchone()[0]
+    net = scalar(con, "SELECT SUM(net_revenue) FROM kpi_monthly_revenue")
+    retention = scalar(con, "SELECT SUM(retained_customers) * 1.0 / SUM(active_customers) "
+                            "FROM kpi_customer_retention WHERE NOT next_month_is_partial")
+    mean, median = one_row(con, "SELECT AVG(order_value), MEDIAN(order_value) FROM v_order")
+    cmean, cmedian = one_row(con, "SELECT AVG(net_revenue), MEDIAN(net_revenue) FROM kpi_customer_revenue")
+    top = scalar(con, "SELECT stock_code FROM kpi_top_products ORDER BY revenue_rank, stock_code LIMIT 1")
     assert t["Net revenue"] == money(net)
     assert t["Retention (pooled)"] == f"{retention:.2%}"
     assert t["AOV: mean"] == money(mean) and t["AOV: median"] == money(median)
@@ -164,8 +164,8 @@ def test_range_containing_only_the_partial_month_pair():
 
 def test_country_with_very_few_orders():
     con = db()
-    country, orders = con.execute("SELECT country, orders FROM fn_revenue_by_country() "
-                                  "WHERE orders >= 1 ORDER BY orders, country LIMIT 1").fetchone()
+    country, orders = one_row(con, "SELECT country, orders FROM fn_revenue_by_country() "
+                                   "WHERE orders >= 1 ORDER BY orders, country LIMIT 1")
     assert orders == 1
     at = run_app(country=country)
     t = tiles(at)
@@ -175,12 +175,12 @@ def test_country_with_very_few_orders():
 
 def test_country_with_no_data_in_the_range():
     con = db()
-    country, first_day = con.execute(
-        "SELECT country, MIN(invoice_date) FROM v_revenue_lines GROUP BY country "
-        "HAVING MIN(invoice_date) > DATE '2011-03-01' ORDER BY country LIMIT 1").fetchone()
+    country, _ = one_row(
+        con, "SELECT country, MIN(invoice_date) FROM v_revenue_lines GROUP BY country "
+             "HAVING MIN(invoice_date) > DATE '2011-03-01' ORDER BY country LIMIT 1")
     at = run_app(country=country, start=date(2010, 12, 1), end=date(2010, 12, 31))
     t = tiles(at)
-    assert con.execute(f"SELECT COUNT(*) FROM fn_monthly_revenue(NULL, DATE '2010-12-31', '{country}')").fetchone()[0] == 0
+    assert scalar(con, f"SELECT COUNT(*) FROM fn_monthly_revenue(NULL, DATE '2010-12-31', '{country}')") == 0
     assert t["Net revenue"] == "n/a" and t["AOV: mean"] == "n/a" and t["Top product (code)"] == "n/a"
     assert "No merchandise revenue in this selection." in texts(at)
 
@@ -205,7 +205,7 @@ def test_one_month_tile_equals_that_months_value_in_the_series():
     at = run_app(start=date(2011, 5, 1), end=date(2011, 5, 31))
     series = at.dataframe[1].value                                   # the monthly series behind the chart
     assert len(series) == 1
-    may = db().execute("SELECT net_revenue FROM kpi_monthly_revenue WHERE month = DATE '2011-05-01'").fetchone()[0]
+    may = scalar(db(), "SELECT net_revenue FROM kpi_monthly_revenue WHERE month = DATE '2011-05-01'")
     assert tiles(at)["Net revenue"] == money(series.iloc[0].net_revenue) == money(may)
 
 
@@ -218,16 +218,5 @@ def test_required_labels_are_on_the_page():
 
 
 if __name__ == "__main__":
-    if not DB.exists():
-        sys.exit("data/retail.duckdb not found: run `python pipeline.py` first")
-    tests = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_") and callable(f)]
-    failed = 0
-    for name, fn in tests:
-        try:
-            fn()
-            print(f"PASS  {name}")
-        except Exception as exc:  # report every failure
-            failed += 1
-            print(f"FAIL  {name}: {type(exc).__name__}: {str(exc)[:300]}")
-    print(f"\n{len(tests) - failed}/{len(tests)} passed")
-    sys.exit(1 if failed else 0)
+    from _support import run_all
+    run_all(globals(), DB, message_limit=300)

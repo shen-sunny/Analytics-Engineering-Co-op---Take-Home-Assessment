@@ -60,7 +60,7 @@ def main() -> None:
         staged = Path(d) / "profiling_output_staging.txt"
         proc = subprocess.run(
             [sys.executable, str(ROOT / "profile_data.py"), "--from-staging", "--out", str(staged)],
-            capture_output=True, text=True)
+            capture_output=True, text=True, check=False)   # returncode is inspected below
         if proc.returncode != 0:
             sys.exit(f"profile_data.py --from-staging failed:\n{proc.stderr[-2000:]}")
         base = split_sections(BASELINE.read_text(encoding="utf-8"))

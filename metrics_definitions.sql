@@ -38,6 +38,15 @@ FROM stg_transactions
 WHERE line_type IN ('sale', 'cancellation', 'bad_debt_adjustment');
 
 
+-- The ONE definition of "merchandise": sale and cancellation lines whose effective code is not
+-- non-product. Customer revenue, top products and the country table all read this view, so
+-- they cannot drift apart. (fn_monthly_revenue reads v_revenue_lines instead, because it also
+-- reports the non-product lines as other_charges.)
+CREATE OR REPLACE VIEW v_merchandise_lines AS
+SELECT * FROM v_revenue_lines
+WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product;
+
+
 -- Order grain: one row per non-cancelled invoice with merchandise sale lines. order_value
 -- is GROSS order value (decision M4): cancellation invoices are not orders. Staging found
 -- 43 invoices spanning two timestamps one minute apart, so the invoice takes its MIN
@@ -70,7 +79,7 @@ GROUP BY customer_id, invoice_month;
 -- a customer with no sale, of their first in-scope line (a cancellation). Ties on time are
 -- broken by invoice number, then source row, so the choice is deterministic.
 CREATE OR REPLACE VIEW v_customer_country AS
-SELECT customer_id, country AS customer_country, line_type = 'sale' AS country_from_sale
+SELECT customer_id, country AS customer_country
 FROM stg_transactions
 WHERE has_customer AND in_revenue_scope
 QUALIFY ROW_NUMBER() OVER (PARTITION BY customer_id
@@ -203,9 +212,8 @@ WITH agg AS (
            COUNT(*) FILTER (WHERE line_type = 'sale') > 0                  AS has_sale_in_range,
            MIN(invoice_date)                                               AS first_invoice_date,
            MAX(invoice_date)                                               AS last_invoice_date
-    FROM v_revenue_lines
+    FROM v_merchandise_lines
     WHERE customer_id IS NOT NULL
-      AND line_type IN ('sale', 'cancellation') AND NOT is_non_product
       AND (p_from IS NULL OR invoice_date >= p_from)
       AND (p_to IS NULL OR invoice_date <= p_to)
     GROUP BY customer_id
@@ -237,9 +245,8 @@ WITH p AS (
            SUM(line_amount)                                                        AS net_revenue,
            COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'sale'), 0)         AS gross_sales,
            COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'cancellation'), 0) AS cancellations
-    FROM v_revenue_lines
-    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product
-      AND (p_from IS NULL OR invoice_date >= p_from)
+    FROM v_merchandise_lines
+    WHERE (p_from IS NULL OR invoice_date >= p_from)
       AND (p_to IS NULL OR invoice_date <= p_to)
       AND (p_country IS NULL OR country = p_country)
     GROUP BY effective_stock_code
@@ -264,9 +271,8 @@ WITH r AS (
            COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'sale'), 0)         AS gross_sales,
            COALESCE(SUM(line_amount) FILTER (WHERE line_type = 'cancellation'), 0) AS cancellations,
            SUM(line_amount)                                                        AS net_revenue
-    FROM v_revenue_lines
-    WHERE line_type IN ('sale', 'cancellation') AND NOT is_non_product
-      AND (p_from IS NULL OR invoice_date >= p_from)
+    FROM v_merchandise_lines
+    WHERE (p_from IS NULL OR invoice_date >= p_from)
       AND (p_to IS NULL OR invoice_date <= p_to)
     GROUP BY country
 ),
@@ -305,9 +311,8 @@ UNION ALL
 -- Customer revenue must equal merchandise net revenue of lines that have a customer.
 SELECT 'metric_customer_revenue_reconciles', 'fail',
        COALESCE(CASE WHEN ABS((SELECT SUM(net_revenue) FROM kpi_customer_revenue)
-                            - (SELECT SUM(line_amount) FROM v_revenue_lines
-                               WHERE customer_id IS NOT NULL AND NOT is_non_product
-                                 AND line_type IN ('sale', 'cancellation'))) < 0.01 THEN 0 ELSE 1 END, 1)
+                            - (SELECT SUM(line_amount) FROM v_merchandise_lines
+                               WHERE customer_id IS NOT NULL)) < 0.01 THEN 0 ELSE 1 END, 1)
 UNION ALL
 -- Product revenue must add up to merchandise net revenue.
 SELECT 'metric_top_products_reconcile', 'fail',
