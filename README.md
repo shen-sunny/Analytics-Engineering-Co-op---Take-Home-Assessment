@@ -64,7 +64,8 @@ UCI zip --> xlsx --> Parquet copy ----> raw_retail (untouched, + source_row) --+
                                           |  chk_results (fail/warn)
                                           v
                        metrics_definitions.sql: grain views (order, customer-month,
-                       customer country, product description, revenue lines)
+                       customer country, product description, revenue lines,
+                       merchandise lines)
                                           |
                           fn_* table macros (date + country filters)
                               |                          |
@@ -78,7 +79,7 @@ A failed check in either `chk_results` or `chk_metrics` stops the pipeline with 
 
 | Decision | Why | Trade-off |
 |---|---|---|
-| **Flag rows, never delete them.** Every source row keeps one precedence-ordered `line_type` (sale, cancellation, stock adjustment, zero price, bad-debt adjustment) plus flags (`is_non_product`, `is_duplicate`, `has_customer`). Each KPI states its own filter. | The assumptions stay inspectable and the row counts reconcile: raw, staging and summaries all hold 541,909 rows. | A bigger table and filters repeated in every view. |
+| **Flag rows, never delete them.** Every source row keeps one precedence-ordered `line_type` (sale, cancellation, stock adjustment, zero price, bad-debt adjustment) plus flags (`is_non_product`, `is_duplicate`, `has_customer`). Each KPI states its own filter. | The assumptions stay inspectable and the row counts reconcile: raw, staging and summaries all hold 541,909 rows. | A bigger table, and every KPI has to state its filters (the merchandise filter is defined once, in the view `v_merchandise_lines`). |
 | **DuckDB file, SQL for logic, Python only for I/O.** | The data is a few hundred thousand rows, so filtered queries take milliseconds and nothing needs pre-aggregating. One file is easy to inspect and ship. | Not a shared warehouse. No dbt: its setup would cost more than it gives at this size. |
 | **Each KPI is defined once, as a table macro with optional date and country filters.** The five `kpi_*` views call it with no filters; the dashboard calls it with filters. | One code path: the dashboard cannot drift from the documented KPI. Ratio metrics are computed from the grain, never by averaging monthly numbers. | Macros are less familiar to some readers than plain views. |
 | **Non-product codes (postage, fees, manual entries, discounts, vouchers) are kept out of product revenue** and reported as "other charges", so net revenue plus other charges equals the sum over every line in the file. | Postage and fees are not merchandise, and nothing silently disappears. | A few rules are judgment calls (`GIFT_*`, `PADS`); both are immaterial and recorded. |
@@ -101,7 +102,8 @@ Found by profiling before any KPI was written (`profiling_output.txt`):
   occur (the class is kept as a guard).
 - Two enormous order/cancellation pairs (80,995 and 74,215 units) net to zero but distort gross sales and the
   mean order value; a third large cancellation was booked under a different stock code (the 22502 case above).
-- 112 stock codes differ only by letter case; they are merged (trimming whitespace alone merges nothing).
+- Some stock codes differ only by letter case; they are merged, which takes the distinct codes from 4,070 to
+  3,958 (trimming whitespace alone merges nothing).
 
 ## The five KPIs (full definitions, SQL logic, refresh needs and caveats in `metrics_documentation.md`)
 
@@ -154,8 +156,9 @@ country filter. Tiles show the value over the selected range. Filters can also b
 
 ## Time spent
 
-Working time was about 3 h 45 min by my estimate (planning under 30 minutes included), within the 3 to 4 hour
-box, including the unplanned items below. These are estimates, not stopwatch
+Working time was about 4 hours by my estimate (planning under 30 minutes included): about 3 h 45 min to
+finish the README, then about 15 minutes for a final review for redundancy, which puts the total at the top of
+the 3 to 4 hour box. The table includes the unplanned items. These are estimates, not stopwatch
 readings, and the initial setup was not timed separately. Detail in `TIME_LOG.md`.
 
 | Task | Planned | Estimate |
@@ -166,7 +169,8 @@ readings, and the initial setup was not timed separately. Detail in `TIME_LOG.md
 | Pipeline, staging, data-quality gate, tests, regression diff (Step 1-2) | 50 min | about 73 min |
 | Metrics layer, documentation, metric tests (Step 3-4) | 60 min | about 19 min |
 | Dashboard, tests, exports (Step 5) | 35 min | about 40 min |
-| README and final log (this step), repository housekeeping | 20 min | about 37 min |
+| README and final log, repository housekeeping | 20 min | about 35 min |
+| Final redundancy review and cleanup, with before/after proof that no number changed | not planned | about 15 min |
 
 Priorities: correctness of the cleaned model first (every KPI inherits its decisions), then reusable KPI
 definitions, then a minimal dashboard with no styling beyond readability. Time went over plan in Step 1-2 and

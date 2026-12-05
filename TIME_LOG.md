@@ -25,12 +25,14 @@ the dashboard becomes a minimal page captured as screenshots and deployment is s
 | 5 | Streamlit page (incl. country macro, 15 app tests, 10-mutation check, PDF export, clean-state run) | 35 min | ~40 min agent execution, estimated from the number and length of tool runs (about 12 min of tool time plus generation); likely **over the 35 min cap**. The shell clock (10:33 to 12:52 on 2026-12-03) includes waiting and is not usable. Extra time went to the blank-screenshot problem and to visual fixes; excludes your review time | done, awaiting review |
 | 3-5 | Commit of Step 3-4 (9fa7059) | unplanned | ~1 min | done |
 | 6 | README + final log (incl. lint of every figure against the output files, check of every command and file reference) | 20 min | ~18 min wall-clock (13:00:19 to 13:18:02 on 2026-12-03); excludes your review time | done |
+| 6b | Redundancy review and cleanup after Step 6 (AST scan, `v_merchandise_lines`, shared test helpers, 58-query before/after comparison with a same-code control build, clean-clone run) | unplanned | ~15 min (your estimate). Wall-clock was 18:39 to 19:26 on 2026-12-04, which includes waiting between turns, so it is not used | done (commit 7f8b749) |
 | 7 | Optional deploy (only if 15+ min remain) | - | | not done (deferred, see README) |
 
 **Total planned:** 3 h 25 min (205 min) before optional deploy.
-**Total actual (estimate): about 3 h 45 min.** Built from the rows above: 196 min of logged agent time through
+**Total actual (estimate): about 4 h.** Built from the rows above: 196 min of logged agent time through
 Step 6 (0a 3, 0b 10, 0c 8, 0d 5, 0e 3, 1-2 58, 1-2b 10, 1-2c 5, 2-3 16, 3-4 13, 3-4b 6, 5 ~40, 3-5 1, 6 ~18)
-plus under 30 min of planning (estimate), which is about 226 min. The agent-time figures are on mixed bases:
+plus under 30 min of planning (estimate), which is about 226 min (about 3 h 45 min) when Step 6 finished, plus
+about 15 min for Step 6b, so about 241 min. The agent-time figures are on mixed bases:
 1-2, 2-3, 3-4 and 6 are wall-clock between the first and last timestamps of the step, the others are estimates
 from tool run times. Step 0 (setup) was not timed separately, and these are estimates of working time, not
 stopwatch readings.
